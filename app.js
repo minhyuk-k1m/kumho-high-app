@@ -323,8 +323,7 @@ function loadPreferences() {
       state.scheduleGradeFilter = String(state.selectedGrade);
     }
 
-    const savedAllergens = localStorage.getItem('kumho_allergens');
-    if (savedAllergens) state.userAllergens = JSON.parse(savedAllergens);
+    state.userAllergens = [];
 
     const savedTheme = localStorage.getItem('kumho_theme');
     if (savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
@@ -1156,6 +1155,23 @@ let realtimeClockTimer = null;
 function updateRealtimeBoard() {
   const now = new Date();
 
+  // 주황 영역: 오늘 날짜 & 초 단위 실시간 시각 (시:분:초) 업데이트
+  const clockDateEl = document.getElementById('live-clock-date');
+  const clockAmPmEl = document.getElementById('live-clock-ampm');
+  const clockTimeEl = document.getElementById('live-clock-time');
+  if (clockDateEl) {
+    clockDateEl.textContent = formatDateKorean(now);
+  }
+  if (clockTimeEl) {
+    const hrs = now.getHours();
+    const mins = now.getMinutes();
+    const secs = now.getSeconds();
+    const ampm = hrs >= 12 ? '오후' : '오전';
+    const hour12 = hrs % 12 || 12;
+    if (clockAmPmEl) clockAmPmEl.textContent = ampm;
+    clockTimeEl.textContent = `${String(hour12).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
   const boardClassEl = document.getElementById('live-board-class-name');
   if (boardClassEl) {
     const grade = state.selectedGrade || 1;
@@ -1192,8 +1208,17 @@ function updateRealtimeBoard() {
   let badgeLabel = status.label;
   let headline = status.desc;
   let desc = '';
+  let badgeVariant = status.statusType === 'class' ? 'live-badge-class'
+    : status.statusType === 'lunch' ? 'live-badge-lunch'
+    : (status.statusType === 'break' || status.statusType === 'morning') ? 'live-badge-break'
+    : 'live-badge-idle';
 
-  if (status.statusType === 'class' && status.currentPerio) {
+  if (state.homeTodaySpecialStatus && status.statusType !== 'weekend') {
+    badgeLabel = state.homeTodaySpecialStatus.badge;
+    headline = state.homeTodaySpecialStatus.headline;
+    desc = state.homeTodaySpecialStatus.desc || '';
+    badgeVariant = state.homeTodaySpecialStatus.variant || 'live-badge-idle';
+  } else if (status.statusType === 'class' && status.currentPerio) {
     badgeLabel = `${status.currentPerio}교시 수업 중`;
     const item = findPeriod(status.currentPerio);
     headline = item ? `지금은 ${describePeriod(status.currentPerio)}` : status.label;
@@ -1206,26 +1231,28 @@ function updateRealtimeBoard() {
     } else {
       headline = status.desc;
     }
-  } else {
-    desc = '';
+  } else if (status.statusType === 'cleaning') {
+    badgeLabel = '종례 · 청소';
+  } else if (status.statusType === 'afterschool') {
+    badgeLabel = '일과 종료';
   }
 
   if (periodTextEl) periodTextEl.textContent = badgeLabel;
   if (headlineEl) headlineEl.textContent = headline;
-  if (periodDescEl) periodDescEl.textContent = desc;
+  if (periodDescEl) {
+    periodDescEl.textContent = desc;
+    periodDescEl.classList.toggle('hidden', !desc);
+  }
 
   if (periodBadgeEl) {
-    const variant = status.statusType === 'class' ? 'live-badge-class'
-      : status.statusType === 'lunch' ? 'live-badge-lunch'
-      : (status.statusType === 'break' || status.statusType === 'morning') ? 'live-badge-break'
-      : 'live-badge-idle';
-    periodBadgeEl.className = `live-badge ${variant}`;
+    periodBadgeEl.className = `live-badge ${badgeVariant}`;
   }
 
   // 교시 변경 감지 시 홈 시간표 하이라이트 동기화
-  if (state.lastTrackedPerio !== status.currentPerio) {
-    state.lastTrackedPerio = status.currentPerio;
-    highlightHomeActivePeriod(status.currentPerio);
+  const activePerioToHighlight = state.homeTodaySpecialStatus ? null : status.currentPerio;
+  if (state.lastTrackedPerio !== activePerioToHighlight) {
+    state.lastTrackedPerio = activePerioToHighlight;
+    highlightHomeActivePeriod(activePerioToHighlight);
   }
 
   // 자정(00:00) 자동 갱신 감지
@@ -1234,8 +1261,7 @@ function updateRealtimeBoard() {
     state.lastTrackedDay = todayDay;
     state.currentDate = new Date();
     state.timetableMonday = getMondayOfWeek(state.currentDate);
-    const headerDate = document.getElementById('header-date');
-    if (headerDate) headerDate.textContent = formatDateKorean(state.currentDate);
+    if (clockDateEl) clockDateEl.textContent = formatDateKorean(state.currentDate);
     syncHomeDashboardToToday();
     renderSchedule(state.scheduleYear, state.scheduleMonth);
   }
@@ -1554,21 +1580,15 @@ async function toggleKioskMode() {
 function updateKioskUI(isKiosk) {
   state.isKiosk = isKiosk;
   const headerIcon = document.getElementById('header-fullscreen-icon');
-  const kioskIcon = document.getElementById('kiosk-btn-icon');
-  const kioskText = document.getElementById('kiosk-btn-text');
 
   if (isKiosk) {
     document.body.classList.add('kiosk-mode');
     if (headerIcon) headerIcon.setAttribute('data-lucide', 'minimize');
-    if (kioskIcon) kioskIcon.setAttribute('data-lucide', 'minimize');
-    if (kioskText) kioskText.textContent = '창 모드';
     requestScreenWakeLock();
     showToast('전자칠판 키오스크 모드가 활성화되었습니다.');
   } else {
     document.body.classList.remove('kiosk-mode');
     if (headerIcon) headerIcon.setAttribute('data-lucide', 'maximize');
-    if (kioskIcon) kioskIcon.setAttribute('data-lucide', 'maximize');
-    if (kioskText) kioskText.textContent = '전체화면';
     releaseScreenWakeLock();
   }
 
@@ -1717,11 +1737,6 @@ function initSettingsModal() {
     closeModal('modal-settings');
   });
 
-  document.getElementById('btn-settings-open-allergens')?.addEventListener('click', () => {
-    closeModal('modal-settings');
-    openModal('modal-allergen');
-  });
-
   document.getElementById('btn-save-settings')?.addEventListener('click', async () => {
     const grade = parseInt(gradeInput?.value || 1, 10);
     let classNm = parseInt(classInput?.value || 1, 10);
@@ -1770,41 +1785,6 @@ function initSettingsModal() {
     renderTimetable(1, classNm, true);
     renderSchedule(state.scheduleYear, state.scheduleMonth);
     setupMajorDDays();
-  });
-}
-
-// 6. 알레르기 모달 초기화 및 관리
-function initAllergenModal() {
-  const container = document.getElementById('allergen-checkboxes-container');
-  if (!container) return;
-
-  container.innerHTML = Object.entries(ALLERGEN_DICT).map(([num, name]) => {
-    const isChecked = state.userAllergens.includes(parseInt(num, 10));
-    return `
-      <label class="flex items-center space-x-2.5 p-2 rounded-xl bg-slate-50 dark:bg-slate-700/50 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer transition">
-        <input type="checkbox" value="${num}" class="allergen-chk rounded text-brand-600 focus:ring-brand-500 w-4 h-4 border-slate-300 dark:border-slate-600" ${isChecked ? 'checked' : ''}>
-        <span class="text-xs text-slate-700 dark:text-slate-200">
-          <span class="font-bold text-slate-400 dark:text-slate-500 text-[10px] mr-1">${num}.</span>${name}
-        </span>
-      </label>
-    `;
-  }).join('');
-
-  document.getElementById('btn-save-allergens')?.addEventListener('click', () => {
-    const checkboxes = document.querySelectorAll('.allergen-chk:checked');
-    state.userAllergens = Array.from(checkboxes).map(cb => parseInt(cb.value, 10));
-    localStorage.setItem('kumho_allergens', JSON.stringify(state.userAllergens));
-    closeModal('modal-allergen');
-    showToast('알레르기 설정이 저장되었습니다.');
-    renderMealsForDate(state.mealDate);
-  });
-
-  document.getElementById('btn-reset-allergens')?.addEventListener('click', () => {
-    document.querySelectorAll('.allergen-chk').forEach(cb => cb.checked = false);
-    state.userAllergens = [];
-    localStorage.removeItem('kumho_allergens');
-    showToast('알레르기 설정이 초기화되었습니다.');
-    renderMealsForDate(state.mealDate);
   });
 }
 
@@ -1932,9 +1912,9 @@ async function syncHomeDashboardToToday() {
   const now = new Date();
   state.currentDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
-  // 1. 헤더 날짜 업데이트
-  const headerDate = document.getElementById('header-date');
-  if (headerDate) headerDate.textContent = formatDateKorean(now);
+  // 1. 실시간 시계 카드 날짜 업데이트
+  const clockDate = document.getElementById('live-clock-date');
+  if (clockDate) clockDate.textContent = formatDateKorean(now);
 
   // 2. 홈 오늘 우리반 시간표 0ms 최우선 즉시 업데이트 (급식 네트워크 대기 없이 먼저 렌더링)
   state.timetableMonday = getMondayOfWeek(now);
@@ -3758,6 +3738,7 @@ async function renderTimetable(grade = state.selectedGrade, classNm = state.sele
 
       if (isWeekend) {
         state.homeTodayPeriods = [];
+        state.homeTodaySpecialStatus = null;
         homeTimetableList.innerHTML = specialPanel(
           'bg-slate-50 dark:bg-slate-900/40 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200',
           '☕', '주말에는 정규 수업이 없습니다', '푹 쉬고 다음 주에 힘차게 만나요!',
@@ -3770,30 +3751,57 @@ async function renderTimetable(grade = state.selectedGrade, classNm = state.sele
 
           if (todayDayData.dayType === 'holiday') {
             const hInfo = todayDayData.holidayInfo || getHolidayPresentation(todayDayData.holidayEvent);
+            state.homeTodaySpecialStatus = {
+              badge: hInfo.badge || '휴업일',
+              headline: `오늘은 ${hInfo.cleanName}`,
+              desc: hInfo.descHome || '',
+              variant: 'live-badge-idle'
+            };
             homeTimetableList.innerHTML = specialPanel(
               'bg-rose-50/60 dark:bg-rose-950/20 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300',
               hInfo.emoji, `오늘은 ${hInfo.cleanName}`, hInfo.descHome,
               `<span class="text-xs font-bold px-3 py-1 rounded-full bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-200">${hInfo.badge}</span>`
             );
           } else if (todayDayData.dayType === 'fullday_event') {
+            const evTitle = stripExtraAnnotations(todayDayData.fullDayEvent.EVENT_NM);
+            state.homeTodaySpecialStatus = {
+              badge: '학교 행사',
+              headline: `오늘은 ${evTitle}`,
+              desc: '전일 학교 행사로 정규 수업을 대체합니다.',
+              variant: 'live-badge-class'
+            };
             homeTimetableList.innerHTML = specialPanel(
               'bg-blue-50/70 dark:bg-blue-950/20 border-blue-200 dark:border-blue-800 text-brand-700 dark:text-blue-300',
-              '🏃‍♂️', `오늘은 ${stripExtraAnnotations(todayDayData.fullDayEvent.EVENT_NM)}`, '전일 학교 행사로 정규 수업을 대체합니다. 안전하고 즐거운 행사 되세요! ✨'
+              '🏃‍♂️', `오늘은 ${evTitle}`, '전일 학교 행사로 정규 수업을 대체합니다. 안전하고 즐거운 행사 되세요! ✨'
             );
           } else if (todayDayData.dayType === 'mock_exam') {
             const isSuneung = todayDayData.mockExamEvent && todayDayData.mockExamEvent.EVENT_NM.includes('수학능력시험');
+            const mockTitle = stripExtraAnnotations(todayDayData.mockExamEvent.EVENT_NM);
+            state.homeTodaySpecialStatus = {
+              badge: isSuneung ? '대학수학능력시험' : '전국연합학력평가',
+              headline: `오늘은 ${mockTitle}`,
+              desc: '시험 시간표에 따라 진행됩니다.',
+              variant: 'live-badge-lunch'
+            };
             homeTimetableList.innerHTML = specialPanel(
               'bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200',
-              '📝', `오늘은 ${stripExtraAnnotations(todayDayData.mockExamEvent.EVENT_NM)}`,
+              '📝', `오늘은 ${mockTitle}`,
               isSuneung ? '그동안 흘린 땀방울이 최고의 결실을 맺기를 진심으로 응원합니다! 🎓' : '시험에 최선을 다해 좋은 결과 있기를 응원합니다! 💯'
             );
           } else if (todayDayData.dayType === 'paper_exam') {
             const cleanTitle = stripExtraAnnotations(todayDayData.paperExamEvent.EVENT_NM || '정기시험');
+            state.homeTodaySpecialStatus = {
+              badge: '정기시험',
+              headline: `오늘은 ${cleanTitle}`,
+              desc: '1~4교시 정기시험 진행 (5~7교시 수업 없음)',
+              variant: 'live-badge-lunch'
+            };
             homeTimetableList.innerHTML = specialPanel(
               'bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200',
               '📝', `오늘은 ${cleanTitle}`, '1~4교시 정기시험 진행 (5~7교시 수업 없음). 끝까지 집중해서 실력을 발휘하세요!'
             );
           } else {
+            state.homeTodaySpecialStatus = null;
             const currentPeriodInfo = getCurrentPeriodStatus();
             const periodRows = todayDayData.periods.map(item => {
               const slotKey = `g${grade}_c${classNm}_d${todayDayData.dayIndex}_p${item.perio}`;
@@ -3879,14 +3887,13 @@ async function renderTimetable(grade = state.selectedGrade, classNm = state.sele
                 </div>
               `;
             }).join('');
-
-            // 상단 실시간 교시 상황판 즉시 동기화
-            updateRealtimeBoard();
           }
         } else {
           homeTimetableList.innerHTML = '<p class="flex-1 flex items-center justify-center text-sm text-slate-400">오늘 시간표 데이터가 없습니다.</p>';
         }
       }
+      // 상단 실시간 교시 상황판 & 시계 즉시 동기화
+      updateRealtimeBoard();
     }
 
     // 3) 스마트폰 전용: 요일별 상세 시간표 & 등록 일정(수행·준비물·숙제) 브리핑 패널 렌더링 (독립 예외 처리로 홈 시간표 영향 차단)
@@ -4217,7 +4224,6 @@ function initEventListeners() {
   });
 
   document.getElementById('btn-fullscreen')?.addEventListener('click', toggleKioskMode);
-  document.getElementById('btn-kiosk-toggle')?.addEventListener('click', toggleKioskMode);
 
   document.addEventListener('fullscreenchange', () => {
     updateKioskUI(!!(document.fullscreenElement || document.webkitFullscreenElement));
@@ -4229,9 +4235,6 @@ function initEventListeners() {
   document.getElementById('btn-theme-toggle')?.addEventListener('click', () => {
     setDarkMode(!state.isDark);
   });
-
-  document.getElementById('btn-allergens-modal')?.addEventListener('click', () => openModal('modal-allergen'));
-  document.getElementById('btn-close-allergen-modal')?.addEventListener('click', () => closeModal('modal-allergen'));
 
   document.getElementById('btn-school-info')?.addEventListener('click', () => openModal('modal-school-info'));
   document.getElementById('btn-close-school-info')?.addEventListener('click', () => closeModal('modal-school-info'));
@@ -4278,7 +4281,7 @@ function initEventListeners() {
   // ESC 키로 모든 모달 닫기
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      ['modal-settings', 'modal-allergen', 'modal-school-info', 'modal-dday-setting', 'modal-timetable-detail'].forEach(id => closeModal(id));
+      ['modal-settings', 'modal-school-info', 'modal-dday-setting', 'modal-timetable-detail'].forEach(id => closeModal(id));
     }
   });
 
@@ -4318,7 +4321,7 @@ function initEventListeners() {
     }
   });
 
-  document.querySelectorAll('#modal-settings, #modal-allergen, #modal-school-info, #modal-dday-setting, #modal-timetable-detail').forEach(modal => {
+  document.querySelectorAll('#modal-settings, #modal-school-info, #modal-dday-setting, #modal-timetable-detail').forEach(modal => {
     modal.addEventListener('click', (e) => {
       if (e.target === modal) modal.classList.add('hidden');
     });
@@ -4333,14 +4336,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.addEventListener('orientationchange', detectAndApplySmartphoneMode);
 
   initSettingsModal();
-  initAllergenModal();
   initDDayModal();
   initEventListeners();
 
   state.timetableMonday = getMondayOfWeek(state.currentDate);
 
-  const headerDate = document.getElementById('header-date');
-  if (headerDate) headerDate.textContent = formatDateKorean(state.currentDate);
+  const clockDate = document.getElementById('live-clock-date');
+  if (clockDate) clockDate.textContent = formatDateKorean(state.currentDate);
 
   document.querySelectorAll('.grade-chip').forEach(chip => {
     if (chip.dataset.grade === state.scheduleGradeFilter) {
