@@ -52,7 +52,7 @@
   <script src="https://unpkg.com/lucide@latest" defer onload="if(window.lucide)window.lucide.createIcons()"></script>
 
   <!-- Custom Styles -->
-  <link rel="stylesheet" href="styles.css?v=20261212">
+  <link rel="stylesheet" href="styles.css?v=20261216h">
   <script>
     (function() {
       try {
@@ -129,124 +129,120 @@
       </button>
     </div>
 
-    <!-- TAB 1: HOME (Dashboard) - Electronic Blackboard 1-Page Board Layout -->
-    <!-- 좌측(8/12): 실시간 교시 상황판 + [시간표 | 급식(중식/석식 세로)]  /  우측(4/12): 주요 D-Day + 다가오는 학사일정 + 바로가기 -->
+    <!-- TAB 1: HOME (Dashboard) - Modular 3-Column Autonomous Widget Board -->
     <section id="tab-home" class="tab-content">
-      <div id="home-board" class="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:h-[calc(100vh-150px)] lg:min-h-[620px]">
+      <div id="home-board" class="grid grid-cols-1 lg:grid-cols-3 gap-3 lg:h-[calc(100vh-150px)] lg:min-h-[620px]">
 
-        <!-- ===== LEFT AREA (Col 1~8) ===== -->
-        <div class="lg:col-span-8 flex flex-col gap-3 min-h-0">
+        <!-- ===== COLUMN 1: LEFT AREA ===== -->
+        <div id="home-col-left" class="home-widget-col flex flex-col gap-3 min-h-0" data-col="left">
 
-          <!-- 상단 듀얼 바: [좌측 빨간 영역] 현재 교시 실시간 상황판 + [우측 주황 영역] 오늘 날짜 & 초 단위 현재 시각 -->
-          <div class="shrink-0 grid grid-cols-1 md:grid-cols-2 gap-3">
-            <!-- 좌측: 현재 교시 표시 -->
-            <div id="classroom-live-bar" class="bg-white dark:bg-slate-800 rounded-2xl p-3.5 xl:p-4 border border-slate-200 dark:border-slate-700/80 shadow-xs flex items-center gap-3.5 min-w-0">
-              <div id="live-period-badge" class="live-badge live-badge-idle">
-                <span class="w-2.5 h-2.5 rounded-full bg-white/90 live-pulse-dot shrink-0"></span>
-                <span id="live-period-text">일과 확인 중...</span>
-              </div>
-              <div class="min-w-0 flex-1">
-                <div class="text-[11px] xl:text-xs font-bold text-slate-400 dark:text-slate-500 truncate" id="live-board-class-name">1학년 1반 전자칠판 · 실시간 일과</div>
-                <p class="text-base xl:text-lg 2xl:text-xl font-black text-slate-900 dark:text-white truncate leading-tight mt-0.5" id="live-period-headline">금호고 공식 일과시간과 동기화 중입니다.</p>
-                <p class="text-xs xl:text-sm text-slate-500 dark:text-slate-400 truncate mt-0.5 hidden" id="live-period-desc"></p>
-              </div>
+          <!-- [위젯 1] 현재 교시 실시간 상황판 -->
+          <div id="classroom-live-bar" data-widget-id="live_period" data-widget-sizing="compact" class="dashboard-widget-card shrink-0 lg:min-h-[84px] bg-white dark:bg-slate-800 rounded-2xl p-3.5 xl:p-4 border border-slate-200 dark:border-slate-700/80 shadow-xs flex items-center gap-3.5 min-w-0">
+            <div id="live-period-badge" class="live-badge live-badge-idle">
+              <span class="w-2.5 h-2.5 rounded-full bg-white/90 live-pulse-dot shrink-0"></span>
+              <span id="live-period-text">일과 확인 중...</span>
             </div>
+            <div class="min-w-0 flex-1">
+              <p class="text-base xl:text-lg 2xl:text-xl font-black text-slate-900 dark:text-white truncate leading-tight" id="live-period-headline">일과 시간을 확인하고 있습니다.</p>
+              <p class="text-xs xl:text-sm font-semibold text-slate-500 dark:text-slate-400 truncate mt-0.5 hidden" id="live-period-sub"></p>
+            </div>
+          </div>
 
-            <!-- 우측: 오늘 날짜 & 실시간 현재 시각 (시:분:초) -->
-            <div id="classroom-clock-bar" class="bg-white dark:bg-slate-800 rounded-2xl p-3.5 xl:p-4 border border-slate-200 dark:border-slate-700/80 shadow-xs flex items-center justify-between gap-3 min-w-0">
-              <div class="flex items-center gap-2.5 xl:gap-3 min-w-0">
-                <div class="p-2 xl:p-2.5 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 shrink-0">
+          <!-- [위젯 2] 오늘 우리반 시간표 -->
+          <div id="widget-today-timetable" data-widget-id="today_timetable" data-widget-sizing="expand" class="dashboard-widget-card flex-1 min-h-0 bg-white dark:bg-slate-800 rounded-2xl p-4 xl:p-5 border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-col">
+            <div class="shrink-0 flex items-center justify-between mb-3 pb-2.5 border-b border-slate-100 dark:border-slate-700/60">
+              <div class="flex items-center space-x-2.5 min-w-0">
+                <div class="p-2 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 shrink-0">
                   <i data-lucide="clock" class="w-5 h-5"></i>
                 </div>
                 <div class="min-w-0">
-                  <div class="text-[11px] xl:text-xs font-bold text-slate-400 dark:text-slate-500 truncate">오늘 날짜 · 현재 시각</div>
-                  <p class="text-sm xl:text-base 2xl:text-lg font-extrabold text-slate-800 dark:text-slate-100 leading-tight mt-0.5 whitespace-nowrap truncate" id="live-clock-date">2026년 12월 12일 (토)</p>
+                  <h2 class="text-base xl:text-lg font-extrabold text-slate-900 dark:text-white leading-tight whitespace-nowrap truncate">오늘 우리반 시간표</h2>
+                  <p class="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap" id="home-class-badge">1학년 1반</p>
                 </div>
               </div>
-              <div class="flex items-center gap-1.5 xl:gap-2 shrink-0">
-                <span id="live-clock-ampm" class="text-[11px] xl:text-xs font-extrabold px-2 py-0.5 rounded-md bg-brand-50 dark:bg-brand-950/70 text-brand-700 dark:text-brand-300 border border-brand-200/80 dark:border-brand-800">오전</span>
-                <span id="live-clock-time" class="live-digital-clock text-2xl xl:text-3xl 2xl:text-[34px] font-black tracking-tight text-slate-900 dark:text-white leading-none whitespace-nowrap">00:00:00</span>
-              </div>
+              <button class="nav-switch-btn text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline flex items-center shrink-0 whitespace-nowrap" data-target="timetable">
+                <span>주간 시간표</span>
+                <i data-lucide="chevron-right" class="w-4 h-4 ml-0.5"></i>
+              </button>
+            </div>
+
+            <!-- 7개 교시가 카드 높이를 가득 채우도록 균등 분배 -->
+            <div id="home-timetable-list" class="flex-1 min-h-0 flex flex-col gap-2">
+              <p class="text-xs text-slate-400 animate-pulse">시간표를 불러오는 중...</p>
             </div>
           </div>
 
-          <!-- 시간표 + 급식 -->
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1 min-h-0">
-
-            <!-- [빨강] 오늘 우리반 시간표 -->
-            <div class="bg-white dark:bg-slate-800 rounded-2xl p-4 xl:p-5 border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-col min-h-0">
-              <div class="shrink-0 flex items-center justify-between mb-3 pb-2.5 border-b border-slate-100 dark:border-slate-700/60">
-                <div class="flex items-center space-x-2.5 min-w-0">
-                  <div class="p-2 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 shrink-0">
-                    <i data-lucide="clock" class="w-5 h-5"></i>
-                  </div>
-                  <div class="min-w-0">
-                    <h2 class="text-base xl:text-lg font-extrabold text-slate-900 dark:text-white leading-tight whitespace-nowrap truncate">오늘 우리반 시간표</h2>
-                    <p class="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap" id="home-class-badge">1학년 1반</p>
-                  </div>
-                </div>
-                <button class="nav-switch-btn text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline flex items-center shrink-0 whitespace-nowrap" data-target="timetable">
-                  <span>주간 시간표</span>
-                  <i data-lucide="chevron-right" class="w-4 h-4 ml-0.5"></i>
-                </button>
-              </div>
-
-              <!-- 7개 교시가 카드 높이를 가득 채우도록 균등 분배 -->
-              <div id="home-timetable-list" class="flex-1 min-h-0 flex flex-col gap-2">
-                <p class="text-xs text-slate-400 animate-pulse">시간표를 불러오는 중...</p>
-              </div>
-            </div>
-
-            <!-- [파랑] 오늘의 급식 (중식 위 / 석식 아래) -->
-            <div class="bg-white dark:bg-slate-800 rounded-2xl p-4 xl:p-5 border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-col min-h-0">
-              <div class="shrink-0 flex items-center justify-between mb-3 pb-2.5 border-b border-slate-100 dark:border-slate-700/60">
-                <div class="flex items-center space-x-2.5 min-w-0">
-                  <div class="p-2 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 shrink-0">
-                    <i data-lucide="utensils" class="w-5 h-5"></i>
-                  </div>
-                  <div class="min-w-0">
-                    <h2 class="text-base xl:text-lg font-extrabold text-slate-900 dark:text-white leading-tight whitespace-nowrap truncate">오늘의 급식</h2>
-                    <p class="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap" id="home-meal-date-str">오늘 식단</p>
-                  </div>
-                </div>
-                <button class="nav-switch-btn text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline flex items-center shrink-0 whitespace-nowrap" data-target="meal">
-                  <span>식단 상세</span>
-                  <i data-lucide="chevron-right" class="w-4 h-4 ml-0.5"></i>
-                </button>
-              </div>
-
-              <div id="home-meal-preview-grid" class="flex-1 min-h-0 flex flex-col gap-3">
-                <!-- 중식 -->
-                <div class="flex-1 min-h-0 rounded-xl p-3.5 xl:p-4 bg-brand-50/60 dark:bg-brand-950/30 border border-brand-100 dark:border-brand-900/60 border-l-4 border-l-brand-600 flex flex-col">
-                  <div class="shrink-0 flex items-center justify-between mb-2">
-                    <span class="text-xs xl:text-sm font-extrabold text-white bg-brand-600 px-2.5 py-1 rounded-lg whitespace-nowrap">☀️ 중식 (점심)</span>
-                    <span class="text-xs xl:text-sm text-slate-500 dark:text-slate-400 font-semibold whitespace-nowrap" id="home-lunch-kcal">- Kcal</span>
-                  </div>
-                  <ul id="home-lunch-dishes" class="home-dish-list flex-1 min-h-0">
-                    <li class="text-slate-400 animate-pulse">급식 데이터를 불러오는 중...</li>
-                  </ul>
-                </div>
-                <!-- 석식 -->
-                <div class="flex-1 min-h-0 rounded-xl p-3.5 xl:p-4 bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 border-l-4 border-l-indigo-500 flex flex-col">
-                  <div class="shrink-0 flex items-center justify-between mb-2">
-                    <span class="text-xs xl:text-sm font-extrabold text-white bg-indigo-500 px-2.5 py-1 rounded-lg whitespace-nowrap">🌙 석식 (저녁)</span>
-                    <span class="text-xs xl:text-sm text-slate-500 dark:text-slate-400 font-semibold whitespace-nowrap" id="home-dinner-kcal">- Kcal</span>
-                  </div>
-                  <ul id="home-dinner-dishes" class="home-dish-list flex-1 min-h-0">
-                    <li class="text-slate-400 animate-pulse">급식 데이터를 불러오는 중...</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-
-          </div>
         </div>
 
-        <!-- ===== RIGHT AREA (Col 9~12) ===== -->
-        <div class="lg:col-span-4 flex flex-col gap-2.5 min-h-0">
+        <!-- ===== COLUMN 2: CENTER AREA ===== -->
+        <div id="home-col-center" class="home-widget-col flex flex-col gap-3 min-h-0" data-col="center">
 
-          <!-- [빨강] 주요 D-Day (컴팩트 사이즈 & 기존 기능/디자인 유지) -->
-          <div id="top-dday-banner" class="lg:basis-[30%] shrink-0 bg-gradient-to-br from-brand-800 via-brand-700 to-brand-600 text-white rounded-2xl p-3.5 xl:p-4 shadow-sm flex flex-col justify-between relative overflow-hidden cursor-pointer hover:shadow-md transition-all group border border-brand-700/50" title="클릭하여 주요 D-Day를 직접 설정하거나 학사일정에서 선택하세요">
+          <!-- [위젯 3] 오늘 날짜 & 실시간 현재 시각 (시:분:초) -->
+          <div id="classroom-clock-bar" data-widget-id="live_clock" data-widget-sizing="compact" class="dashboard-widget-card shrink-0 lg:min-h-[84px] bg-white dark:bg-slate-800 rounded-2xl p-3.5 xl:p-4 border border-slate-200 dark:border-slate-700/80 shadow-xs flex items-center justify-between gap-3 min-w-0">
+            <div class="flex items-center gap-2.5 xl:gap-3 min-w-0">
+              <div class="p-2 xl:p-2.5 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 shrink-0">
+                <i data-lucide="clock" class="w-5 h-5"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="text-[11px] xl:text-xs font-bold text-slate-400 dark:text-slate-500 truncate">오늘 날짜 · 현재 시각</div>
+                <p class="text-sm xl:text-base 2xl:text-lg font-extrabold text-slate-800 dark:text-slate-100 leading-tight mt-0.5 whitespace-nowrap truncate" id="live-clock-date">2026년 12월 12일 (토)</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 xl:gap-2 shrink-0">
+              <span id="live-clock-ampm" class="text-[11px] xl:text-xs font-extrabold px-2 py-0.5 rounded-md bg-brand-50 dark:bg-brand-950/70 text-brand-700 dark:text-brand-300 border border-brand-200/80 dark:border-brand-800">오전</span>
+              <span id="live-clock-time" class="live-digital-clock text-2xl xl:text-3xl 2xl:text-[34px] font-black tracking-tight text-slate-900 dark:text-white leading-none whitespace-nowrap">00:00:00</span>
+            </div>
+          </div>
+
+          <!-- [위젯 4] 오늘의 급식 (중식 위 / 석식 아래) -->
+          <div id="widget-today-meal" data-widget-id="today_meal" data-widget-sizing="expand" class="dashboard-widget-card flex-1 min-h-0 bg-white dark:bg-slate-800 rounded-2xl p-4 xl:p-5 border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-col">
+            <div class="shrink-0 flex items-center justify-between mb-3 pb-2.5 border-b border-slate-100 dark:border-slate-700/60">
+              <div class="flex items-center space-x-2.5 min-w-0">
+                <div class="p-2 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 shrink-0">
+                  <i data-lucide="utensils" class="w-5 h-5"></i>
+                </div>
+                <div class="min-w-0">
+                  <h2 class="text-base xl:text-lg font-extrabold text-slate-900 dark:text-white leading-tight whitespace-nowrap truncate">오늘의 급식</h2>
+                  <p class="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap" id="home-meal-date-str">오늘 식단</p>
+                </div>
+              </div>
+              <button class="nav-switch-btn text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline flex items-center shrink-0 whitespace-nowrap" data-target="meal">
+                <span>식단 상세</span>
+                <i data-lucide="chevron-right" class="w-4 h-4 ml-0.5"></i>
+              </button>
+            </div>
+
+            <div id="home-meal-preview-grid" class="flex-1 min-h-0 flex flex-col gap-3">
+              <!-- 중식 -->
+              <div class="flex-1 min-h-0 rounded-xl p-3.5 xl:p-4 bg-brand-50/60 dark:bg-brand-950/30 border border-brand-100 dark:border-brand-900/60 border-l-4 border-l-brand-600 flex flex-col">
+                <div class="shrink-0 flex items-center justify-between mb-2">
+                  <span class="text-xs xl:text-sm font-extrabold text-white bg-brand-600 px-2.5 py-1 rounded-lg whitespace-nowrap">☀️ 중식 (점심)</span>
+                  <span class="text-xs xl:text-sm text-slate-500 dark:text-slate-400 font-semibold whitespace-nowrap" id="home-lunch-kcal">- Kcal</span>
+                </div>
+                <ul id="home-lunch-dishes" class="home-dish-list flex-1 min-h-0">
+                  <li class="text-slate-400 animate-pulse">급식 데이터를 불러오는 중...</li>
+                </ul>
+              </div>
+              <!-- 석식 -->
+              <div class="flex-1 min-h-0 rounded-xl p-3.5 xl:p-4 bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 border-l-4 border-l-indigo-500 flex flex-col">
+                <div class="shrink-0 flex items-center justify-between mb-2">
+                  <span class="text-xs xl:text-sm font-extrabold text-white bg-indigo-500 px-2.5 py-1 rounded-lg whitespace-nowrap">🌙 석식 (저녁)</span>
+                  <span class="text-xs xl:text-sm text-slate-500 dark:text-slate-400 font-semibold whitespace-nowrap" id="home-dinner-kcal">- Kcal</span>
+                </div>
+                <ul id="home-dinner-dishes" class="home-dish-list flex-1 min-h-0">
+                  <li class="text-slate-400 animate-pulse">급식 데이터를 불러오는 중...</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- ===== COLUMN 3: RIGHT AREA ===== -->
+        <div id="home-col-right" class="home-widget-col flex flex-col gap-2.5 min-h-0" data-col="right">
+
+          <!-- [위젯 5] 주요 D-Day -->
+          <div id="top-dday-banner" data-widget-id="primary_dday" data-widget-sizing="medium" class="dashboard-widget-card lg:basis-[30%] shrink-0 bg-gradient-to-br from-brand-800 via-brand-700 to-brand-600 text-white rounded-2xl p-3.5 xl:p-4 shadow-sm flex flex-col justify-between relative overflow-hidden cursor-pointer hover:shadow-md transition-all group border border-brand-700/50" title="클릭하여 주요 D-Day를 직접 설정하거나 학사일정에서 선택하세요">
             <div class="relative z-10 flex items-center justify-between gap-2">
               <span class="px-2.5 py-0.5 text-[11px] xl:text-xs font-bold bg-white/20 text-white backdrop-blur-sm rounded-full whitespace-nowrap">🎯 주요 D-Day</span>
               <span class="inline-flex items-center space-x-1 text-[11px] text-white/70 group-hover:text-white bg-white/10 group-hover:bg-white/20 px-2 py-0.5 rounded-full transition whitespace-nowrap">
@@ -270,8 +266,8 @@
             <div class="absolute -left-8 -bottom-10 w-32 h-32 bg-sky-300/10 rounded-full blur-2xl pointer-events-none"></div>
           </div>
 
-          <!-- [초록] 실시간 시간별 날씨 위젯 (금호고 · 광주 북구 운암2동 기준, 현재 ~ +3시간) -->
-          <div id="home-weather-widget" class="lg:basis-[26%] shrink-0 rounded-2xl px-4 py-2.5 xl:px-5 xl:py-3 shadow-sm flex flex-col justify-between relative overflow-hidden home-weather-card" title="금호고등학교(광주 북구 운암2동) 실시간 시간별 날씨 예보">
+          <!-- [위젯 6] 실시간 시간별 날씨 위젯 -->
+          <div id="home-weather-widget" data-widget-id="hourly_weather" data-widget-sizing="medium" class="dashboard-widget-card lg:basis-[26%] shrink-0 rounded-2xl px-4 py-2.5 xl:px-5 xl:py-3 shadow-sm flex flex-col justify-between relative overflow-hidden home-weather-card" title="금호고등학교(광주 북구 운암2동) 실시간 시간별 날씨 예보">
             <div class="flex items-center justify-between text-[11px] font-bold text-white/90 gap-2">
               <span class="flex items-center gap-1 min-w-0 truncate">
                 <i data-lucide="map-pin" class="w-3 h-3 shrink-0"></i>
@@ -285,8 +281,8 @@
             </div>
           </div>
 
-          <!-- [남색] 다가오는 학사일정 (3개 표시) + 하단 바로가기 버튼 -->
-          <div class="flex-1 min-h-0 bg-white dark:bg-slate-800 rounded-2xl p-3.5 xl:p-4 border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-col">
+          <!-- [위젯 7] 다가오는 학사일정 (3개 표시) + 하단 바로가기 버튼 -->
+          <div id="widget-upcoming-schedule" data-widget-id="upcoming_schedule" data-widget-sizing="expand" class="dashboard-widget-card flex-1 min-h-0 bg-white dark:bg-slate-800 rounded-2xl p-3.5 xl:p-4 border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-col">
             <div class="shrink-0 flex items-center justify-between mb-2 pb-2 border-b border-slate-100 dark:border-slate-700/60">
               <div class="flex items-center space-x-2 min-w-0">
                 <div class="p-1.5 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 shrink-0">
@@ -327,6 +323,266 @@
 
         </div>
       </div>
+
+      <!-- ===== 비활성 위젯 보관소 (설정에서 켜면 지정한 위치로 즉시 이동) ===== -->
+      <div id="home-widget-parking" class="hidden" aria-hidden="true">
+
+        <!-- [위젯 8] 수행평가 · 과제 모아보기 -->
+        <div id="widget-tasks-todo" data-widget-id="tasks_todo" data-widget-sizing="expand" class="dashboard-widget-card flex-1 min-h-0 bg-white dark:bg-slate-800 rounded-2xl p-3.5 xl:p-4 border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-col">
+          <div class="shrink-0 flex items-center justify-between mb-2.5 pb-2 border-b border-slate-100 dark:border-slate-700/60">
+            <div class="flex items-center space-x-2 min-w-0">
+              <div class="p-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 shrink-0">
+                <i data-lucide="clipboard-check" class="w-4 h-4 xl:w-5 xl:h-5"></i>
+              </div>
+              <div class="min-w-0">
+                <h2 class="text-base xl:text-lg font-extrabold text-slate-900 dark:text-white leading-tight truncate">수행평가 · 과제 모아보기</h2>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate" id="widget-tasks-subtitle">이번 주 · 다음 주 등록 일정</p>
+              </div>
+            </div>
+            <span id="widget-tasks-count-badge" class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 border border-rose-200/70 dark:border-rose-800/70 shrink-0">0건</span>
+          </div>
+          <div id="widget-tasks-list" class="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
+            <!-- JS 렌더링 -->
+          </div>
+        </div>
+
+        <!-- [위젯 9] 우리반 공지 · 알림장 -->
+        <div id="widget-class-notice" data-widget-id="class_notice" data-widget-sizing="expand" class="dashboard-widget-card flex-1 min-h-0 bg-white dark:bg-slate-800 rounded-2xl p-3.5 xl:p-4 border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-col">
+          <div class="shrink-0 flex items-center justify-between mb-2.5 pb-2 border-b border-slate-100 dark:border-slate-700/60">
+            <div class="flex items-center space-x-2 min-w-0">
+              <div class="p-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 shrink-0">
+                <i data-lucide="megaphone" class="w-4 h-4 xl:w-5 xl:h-5"></i>
+              </div>
+              <div class="min-w-0">
+                <h2 class="text-base xl:text-lg font-extrabold text-slate-900 dark:text-white leading-tight truncate">우리반 공지 · 알림장</h2>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate" id="widget-notice-class-label">학급 전달사항 보드</p>
+              </div>
+            </div>
+            <button type="button" id="btn-clear-done-notices" class="text-[11px] font-bold text-slate-400 hover:text-rose-500 transition shrink-0">완료 정리</button>
+          </div>
+          <div class="shrink-0 flex items-center gap-1.5 mb-2">
+            <input type="text" id="input-class-notice" maxlength="50" placeholder="전달사항·제출물 입력 (Enter)" class="flex-1 min-w-0 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-500">
+            <button type="button" id="btn-add-class-notice" class="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold shrink-0 transition cursor-pointer">추가</button>
+          </div>
+          <div id="widget-class-notice-list" class="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
+            <!-- JS 렌더링 -->
+          </div>
+        </div>
+
+        <!-- [위젯 10] 내일의 급식 미리보기 -->
+        <div id="widget-tomorrow-meal" data-widget-id="tomorrow_meal" data-widget-sizing="expand" class="dashboard-widget-card flex-1 min-h-0 bg-white dark:bg-slate-800 rounded-2xl p-3.5 xl:p-4 border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-col">
+          <div class="shrink-0 flex items-center justify-between mb-2.5 pb-2 border-b border-slate-100 dark:border-slate-700/60">
+            <div class="flex items-center space-x-2 min-w-0">
+              <div class="p-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 shrink-0">
+                <i data-lucide="sparkles" class="w-4 h-4 xl:w-5 xl:h-5"></i>
+              </div>
+              <div class="min-w-0">
+                <h2 class="text-base xl:text-lg font-extrabold text-slate-900 dark:text-white leading-tight truncate">다음 급식 미리보기</h2>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate" id="widget-next-meal-date-label">내일 식단</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0 bg-slate-100 dark:bg-slate-700/60 p-0.5 rounded-lg">
+              <button type="button" id="btn-next-meal-prev" class="p-1 rounded-md hover:bg-white dark:hover:bg-slate-600 text-slate-600 dark:text-slate-300 transition cursor-pointer" title="이전 날"><i data-lucide="chevron-left" class="w-3.5 h-3.5"></i></button>
+              <button type="button" id="btn-next-meal-reset" class="px-1.5 py-0.5 text-[10px] font-extrabold text-brand-700 dark:text-brand-300 hover:bg-white dark:hover:bg-slate-600 rounded-md transition cursor-pointer">다음 등교일</button>
+              <button type="button" id="btn-next-meal-next" class="p-1 rounded-md hover:bg-white dark:hover:bg-slate-600 text-slate-600 dark:text-slate-300 transition cursor-pointer" title="다음 날"><i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></button>
+            </div>
+          </div>
+          <div class="flex-1 min-h-0 grid grid-cols-2 gap-2">
+            <div class="rounded-xl p-2.5 bg-brand-50/50 dark:bg-brand-950/25 border border-brand-100 dark:border-brand-900/50 flex flex-col min-h-0">
+              <div class="flex items-center justify-between mb-1.5 shrink-0">
+                <span class="text-[11px] font-extrabold text-brand-700 dark:text-brand-300">☀️ 중식</span>
+                <span class="text-[10px] font-semibold text-slate-400" id="widget-next-lunch-kcal">-</span>
+              </div>
+              <ul id="widget-next-lunch-list" class="text-xs font-bold text-slate-700 dark:text-slate-200 space-y-0.5 overflow-y-auto flex-1 min-h-0"></ul>
+            </div>
+            <div class="rounded-xl p-2.5 bg-indigo-50/40 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/50 flex flex-col min-h-0">
+              <div class="flex items-center justify-between mb-1.5 shrink-0">
+                <span class="text-[11px] font-extrabold text-indigo-700 dark:text-indigo-300">🌙 석식</span>
+                <span class="text-[10px] font-semibold text-slate-400" id="widget-next-dinner-kcal">-</span>
+              </div>
+              <ul id="widget-next-dinner-list" class="text-xs font-bold text-slate-700 dark:text-slate-200 space-y-0.5 overflow-y-auto flex-1 min-h-0"></ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- [위젯 11] 미세먼지 · 대기질 & 야외활동 -->
+        <div id="widget-air-quality" data-widget-id="air_quality" data-widget-sizing="compact" class="dashboard-widget-card shrink-0 bg-white dark:bg-slate-800 rounded-2xl p-3.5 xl:p-4 border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-col gap-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center space-x-2 min-w-0">
+              <div class="p-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 shrink-0">
+                <i data-lucide="wind" class="w-4 h-4 xl:w-5 xl:h-5"></i>
+              </div>
+              <div class="min-w-0">
+                <h2 class="text-sm xl:text-base font-extrabold text-slate-900 dark:text-white leading-tight truncate">미세먼지 · 야외 체육 안내</h2>
+              </div>
+            </div>
+            <span id="widget-aq-summary-badge" class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0">측정 중</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="rounded-xl p-2 bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-700/70">
+              <div class="text-[10px] font-bold text-slate-400">미세먼지 PM10</div>
+              <div class="text-sm xl:text-base font-black text-slate-800 dark:text-slate-100 mt-0.5" id="widget-aq-pm10">-</div>
+              <div class="text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400" id="widget-aq-pm10-grade">-</div>
+            </div>
+            <div class="rounded-xl p-2 bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-700/70">
+              <div class="text-[10px] font-bold text-slate-400">초미세 PM2.5</div>
+              <div class="text-sm xl:text-base font-black text-slate-800 dark:text-slate-100 mt-0.5" id="widget-aq-pm25">-</div>
+              <div class="text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400" id="widget-aq-pm25-grade">-</div>
+            </div>
+            <div class="rounded-xl p-2 bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-700/70">
+              <div class="text-[10px] font-bold text-slate-400">자외선 지수</div>
+              <div class="text-sm xl:text-base font-black text-slate-800 dark:text-slate-100 mt-0.5" id="widget-aq-uv">-</div>
+              <div class="text-[10px] font-extrabold text-brand-600 dark:text-brand-400" id="widget-aq-uv-grade">-</div>
+            </div>
+          </div>
+          <p id="widget-aq-tip" class="text-xs font-bold text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-900/40 px-3 py-1.5 rounded-xl truncate">금호고 운동장 대기질 정보를 불러오는 중입니다.</p>
+        </div>
+
+        <!-- [위젯 12] 수업 · 자습 타이머 (뽀모도로) -->
+        <div id="widget-study-timer" data-widget-id="study_timer" data-widget-sizing="compact" class="dashboard-widget-card shrink-0 bg-white dark:bg-slate-800 rounded-2xl p-3.5 xl:p-4 border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-col gap-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <div class="p-1.5 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400">
+                <i data-lucide="timer" class="w-4 h-4 xl:w-5 xl:h-5"></i>
+              </div>
+              <h2 class="text-sm xl:text-base font-extrabold text-slate-900 dark:text-white">수업 · 자습 타이머</h2>
+            </div>
+            <button type="button" id="btn-timer-sound" class="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 transition cursor-pointer">🔔 벨소리 켜짐</button>
+          </div>
+
+          <div class="flex items-center justify-between gap-3 bg-slate-50 dark:bg-slate-900/50 rounded-xl px-3.5 py-2.5 border border-slate-200/70 dark:border-slate-700/70">
+            <div id="widget-timer-display" class="live-digital-clock text-3xl xl:text-4xl font-black tracking-tight text-slate-900 dark:text-white leading-none">25:00</div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" id="btn-timer-toggle" class="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold shadow-xs transition cursor-pointer">시작</button>
+              <button type="button" id="btn-timer-reset" class="px-2.5 py-2 rounded-xl bg-slate-200/80 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-xs font-bold transition cursor-pointer">초기화</button>
+            </div>
+          </div>
+
+          <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
+            <div id="widget-timer-progress" class="h-full bg-brand-600 transition-all duration-300" style="width: 100%;"></div>
+          </div>
+
+          <div class="grid grid-cols-6 gap-1 text-[11px] font-extrabold">
+            <button type="button" data-timer-preset="5" class="timer-preset-btn py-1 rounded-lg bg-slate-100 hover:bg-brand-50 dark:bg-slate-700/70 dark:hover:bg-brand-900/40 text-slate-700 dark:text-slate-200 transition cursor-pointer">5분</button>
+            <button type="button" data-timer-preset="10" class="timer-preset-btn py-1 rounded-lg bg-slate-100 hover:bg-brand-50 dark:bg-slate-700/70 dark:hover:bg-brand-900/40 text-slate-700 dark:text-slate-200 transition cursor-pointer">10분</button>
+            <button type="button" data-timer-preset="25" class="timer-preset-btn py-1 rounded-lg bg-brand-50 text-brand-700 dark:bg-brand-900/50 dark:text-brand-300 border border-brand-200 dark:border-brand-700 transition cursor-pointer">25분</button>
+            <button type="button" data-timer-preset="50" class="timer-preset-btn py-1 rounded-lg bg-slate-100 hover:bg-brand-50 dark:bg-slate-700/70 dark:hover:bg-brand-900/40 text-slate-700 dark:text-slate-200 transition cursor-pointer">50분</button>
+            <button type="button" id="btn-timer-minus1" class="py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-700/70 text-slate-600 dark:text-slate-300 transition cursor-pointer">-1분</button>
+            <button type="button" id="btn-timer-plus1" class="py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-700/70 text-slate-600 dark:text-slate-300 transition cursor-pointer">+1분</button>
+          </div>
+        </div>
+
+        <!-- [위젯 13] 발표자 · 당번 랜덤 추첨기 -->
+        <div id="widget-random-picker" data-widget-id="random_picker" data-widget-sizing="compact" class="dashboard-widget-card shrink-0 bg-white dark:bg-slate-800 rounded-2xl p-3.5 xl:p-4 border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-col gap-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center space-x-2">
+              <div class="p-1.5 rounded-xl bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400">
+                <i data-lucide="shuffle" class="w-4 h-4 xl:w-5 xl:h-5"></i>
+              </div>
+              <h2 class="text-sm xl:text-base font-extrabold text-slate-900 dark:text-white">랜덤 번호 추첨기</h2>
+            </div>
+            <label class="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 dark:text-slate-400 cursor-pointer select-none">
+              <input type="checkbox" id="chk-picker-no-dup" checked class="rounded text-brand-600 focus:ring-brand-500 w-3.5 h-3.5">
+              <span>중복 제외</span>
+            </label>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-900/50 rounded-xl p-2.5 border border-slate-200/70 dark:border-slate-700/70">
+            <div id="widget-picker-result" class="flex-1 flex items-center justify-center gap-1.5 min-h-[40px] text-lg xl:text-xl font-black text-brand-700 dark:text-brand-300">
+              <span class="text-xs font-bold text-slate-400">추첨 버튼을 눌러주세요</span>
+            </div>
+            <button type="button" id="btn-picker-draw" class="px-3.5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold shadow-xs shrink-0 transition cursor-pointer">🎲 뽑기</button>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 text-[11px]">
+            <div class="flex items-center gap-1.5 font-bold text-slate-600 dark:text-slate-300">
+              <span>마지막 번호</span>
+              <input type="number" id="input-picker-max" min="2" max="50" value="28" class="w-13 bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg px-2 py-0.5 text-center font-extrabold text-xs">
+              <span>· 인원</span>
+              <select id="select-picker-count" class="bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg px-1.5 py-0.5 font-extrabold text-xs">
+                <option value="1">1명</option>
+                <option value="2">2명</option>
+                <option value="3">3명</option>
+                <option value="4">4명</option>
+              </select>
+            </div>
+            <button type="button" id="btn-picker-reset-history" class="font-bold text-slate-400 hover:text-rose-500 transition cursor-pointer">초기화</button>
+          </div>
+          <div id="widget-picker-history" class="text-[11px] text-slate-400 dark:text-slate-500 truncate">최근 추첨 기록 없음</div>
+        </div>
+
+        <!-- [위젯 14] 우리반 주번 · 당번 안내 -->
+        <div id="widget-class-duty" data-widget-id="class_duty" data-widget-sizing="compact" class="dashboard-widget-card shrink-0 bg-white dark:bg-slate-800 rounded-2xl p-3.5 xl:p-4 border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-col gap-2">
+          <div class="flex items-center justify-between pb-1.5 border-b border-slate-100 dark:border-slate-700/60">
+            <div class="flex items-center space-x-2">
+              <div class="p-1.5 rounded-xl bg-teal-50 dark:bg-teal-950/50 text-teal-600 dark:text-teal-400">
+                <i data-lucide="users" class="w-4 h-4 xl:w-5 xl:h-5"></i>
+              </div>
+              <h2 class="text-sm xl:text-base font-extrabold text-slate-900 dark:text-white">우리반 주번 · 당번 안내</h2>
+            </div>
+            <button type="button" id="btn-toggle-duty-edit" class="text-xs font-bold text-brand-600 dark:text-brand-400 hover:underline cursor-pointer">편집</button>
+          </div>
+          <div id="widget-duty-view" class="space-y-1.5 text-xs">
+            <!-- JS 렌더링 -->
+          </div>
+          <div id="widget-duty-edit" class="hidden space-y-1.5 text-xs">
+            <div class="flex items-center gap-2">
+              <span class="w-20 font-bold text-slate-500 shrink-0">이번 주 주번</span>
+              <input type="text" id="input-duty-1" maxlength="25" placeholder="예: 5번, 6번" class="flex-1 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 font-semibold">
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="w-20 font-bold text-slate-500 shrink-0">칠판 · 환기</span>
+              <input type="text" id="input-duty-2" maxlength="25" placeholder="예: 11번, 12번" class="flex-1 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 font-semibold">
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="w-20 font-bold text-slate-500 shrink-0">청소 · 당번</span>
+              <input type="text" id="input-duty-3" maxlength="25" placeholder="예: 1분단 + 복도 구역" class="flex-1 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 font-semibold">
+            </div>
+            <div class="flex justify-end pt-1">
+              <button type="button" id="btn-save-duty" class="px-3 py-1 rounded-lg bg-brand-600 text-white font-bold cursor-pointer">저장</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- [위젯 15] 오늘의 수능 영단어 & 응원 한마디 -->
+        <div id="widget-daily-word-quote" data-widget-id="daily_word_quote" data-widget-sizing="compact" class="dashboard-widget-card shrink-0 bg-white dark:bg-slate-800 rounded-2xl p-3.5 xl:p-4 border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-col gap-2">
+          <div class="flex items-center justify-between pb-1.5 border-b border-slate-100 dark:border-slate-700/60">
+            <div class="flex items-center space-x-2">
+              <div class="p-1.5 rounded-xl bg-sky-50 dark:bg-sky-950/50 text-sky-600 dark:text-sky-400">
+                <i data-lucide="book-marked" class="w-4 h-4 xl:w-5 xl:h-5"></i>
+              </div>
+              <h2 class="text-sm xl:text-base font-extrabold text-slate-900 dark:text-white">오늘의 영단어 · 명언</h2>
+            </div>
+            <button type="button" id="btn-refresh-daily-word" class="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 transition cursor-pointer">다음 단어 🔄</button>
+          </div>
+          <div id="widget-daily-words-box" class="grid grid-cols-2 gap-2">
+            <!-- JS 렌더링 -->
+          </div>
+          <p id="widget-daily-quote-box" class="text-[11px] xl:text-xs font-semibold text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-900/50 rounded-xl px-3 py-2 leading-snug"></p>
+        </div>
+
+        <!-- [위젯 17] 나만의 바로가기 (커스텀 링크) -->
+        <div id="widget-custom-links" data-widget-id="custom_links" data-widget-sizing="compact" class="dashboard-widget-card shrink-0 bg-white dark:bg-slate-800 rounded-2xl p-3.5 xl:p-4 border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-col gap-2">
+          <div class="flex items-center justify-between pb-1.5 border-b border-slate-100 dark:border-slate-700/60">
+            <div class="flex items-center space-x-2">
+              <div class="p-1.5 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400">
+                <i data-lucide="compass" class="w-4 h-4 xl:w-5 xl:h-5"></i>
+              </div>
+              <h2 class="text-sm xl:text-base font-extrabold text-slate-900 dark:text-white">나만의 바로가기</h2>
+            </div>
+            <button type="button" id="btn-toggle-custom-links-edit" class="text-xs font-bold text-brand-600 dark:text-brand-400 hover:underline cursor-pointer">편집</button>
+          </div>
+          <div id="widget-custom-links-form" class="hidden flex items-center gap-1.5">
+            <input type="text" id="input-custom-link-name" maxlength="10" placeholder="이름 (예: EBSi)" class="w-24 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-semibold">
+            <input type="url" id="input-custom-link-url" placeholder="https://..." class="flex-1 min-w-0 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-semibold">
+            <button type="button" id="btn-add-custom-link" class="px-2.5 py-1 rounded-lg bg-brand-600 text-white text-xs font-bold shrink-0 cursor-pointer">추가</button>
+          </div>
+          <div id="widget-custom-links-grid" class="grid grid-cols-3 gap-1.5">
+            <!-- JS 렌더링 -->
+          </div>
+        </div>
+
+      </div>
     </section>
 
 
@@ -341,15 +597,9 @@
               <i data-lucide="utensils" class="w-5 h-5 xl:w-6 xl:h-6"></i>
             </div>
             <div>
-              <div class="flex items-center space-x-2">
-                <h2 id="meal-view-date-str" class="text-lg xl:text-2xl font-black text-slate-900 dark:text-white leading-tight">
-                  2026년 9월 9일 (수)
-                </h2>
-                <span class="text-[11px] xl:text-xs font-bold px-2 py-0.5 rounded-full bg-brand-50 dark:bg-brand-900/50 text-brand-700 dark:text-brand-300 border border-brand-200/80 dark:border-brand-800/80 shrink-0">
-                  급식실 실시간 연동
-                </span>
-              </div>
-              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">금호고등학교 나이스 공식 학교급식 식단표</p>
+              <h2 id="meal-view-date-str" class="text-lg xl:text-2xl font-black text-slate-900 dark:text-white leading-tight">
+                2026년 9월 9일 (수)
+              </h2>
             </div>
           </div>
 
@@ -675,9 +925,6 @@
               <span class="font-medium text-slate-700 dark:text-slate-300">휴업/공휴일</span>
             </span>
           </div>
-          <span class="text-[11px] text-slate-400 hidden md:inline">
-            * 나이스(NEIS) 교육행정정보시스템 공식 시간표
-          </span>
         </div>
 
         <!-- Weekly 5-Day Unified Table Container (월~금 한눈에 보는 통합 표) -->
@@ -728,32 +975,47 @@
   </nav>
 
 
-  <!-- MODAL: Classroom Settings (전자칠판 학급 설정) -->
-  <div id="modal-settings" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div class="bg-white dark:bg-slate-800 rounded-3xl max-w-md w-full max-h-[90vh] overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-700 flex flex-col animate-scaleUp">
+  <!-- MODAL: Classroom & Autonomous Dashboard Widget Settings -->
+  <div id="modal-settings" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-3 sm:p-4">
+    <div id="modal-settings-card" class="bg-white dark:bg-slate-800 rounded-3xl max-w-md w-full max-h-[92vh] overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-700 flex flex-col animate-scaleUp transition-all duration-200">
       <!-- Modal Header -->
-      <div class="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-700/80 flex items-center justify-between">
+      <div class="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-700/80 flex items-center justify-between shrink-0">
         <div class="flex items-center space-x-2.5">
           <div class="w-9 h-9 rounded-xl bg-brand-50 dark:bg-brand-900/40 text-brand-600 dark:text-brand-400 flex items-center justify-center p-1 border border-brand-200/50 dark:border-brand-700/50">
-            <i data-lucide="monitor" class="w-5 h-5"></i>
+            <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
           </div>
           <div>
-            <h3 class="text-base font-bold text-slate-900 dark:text-white">학급 전광판 설정</h3>
-            <p class="text-xs text-slate-500 dark:text-slate-400">전자칠판에 띄울 학년과 반을 선택하세요.</p>
+            <h3 class="text-base font-bold text-slate-900 dark:text-white" id="modal-settings-title">스쿨메이트 환경설정</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400" id="modal-settings-subtitle">학급 설정 및 대시보드 위젯 자율 배치를 관리합니다.</p>
           </div>
         </div>
-        <button id="btn-close-settings-modal" class="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg">
+        <button id="btn-close-settings-modal" class="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg cursor-pointer">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
 
-      <!-- Modal Body -->
-      <div class="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs flex-1">
+      <!-- Segmented Mode Switcher: 학급 기본 설정 vs 대시보드 위젯 배치 -->
+      <div class="px-4 sm:px-5 pt-3.5 shrink-0">
+        <div class="grid grid-cols-2 p-1 bg-slate-100 dark:bg-slate-700/60 rounded-2xl gap-1">
+          <button type="button" id="btn-settings-tab-class" class="py-2 px-3 rounded-xl text-xs font-extrabold transition flex items-center justify-center gap-1.5 bg-white dark:bg-slate-800 text-brand-700 dark:text-brand-300 shadow-xs cursor-pointer">
+            <i data-lucide="school" class="w-3.5 h-3.5"></i>
+            <span>학급 기본 설정</span>
+          </button>
+          <button type="button" id="btn-settings-tab-widgets" class="py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">
+            <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+            <span>대시보드 위젯 배치</span>
+            <span id="settings-active-widget-count" class="text-[10px] font-extrabold px-1.5 py-0.2 rounded-full bg-brand-100 dark:bg-brand-900/70 text-brand-700 dark:text-brand-300">7</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- PANEL 1: 학급 기본 설정 -->
+      <div id="settings-panel-class" class="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs flex-1">
         <!-- Class Selection Inputs -->
         <div class="space-y-3 bg-slate-50 dark:bg-slate-700/40 p-4 rounded-2xl border border-slate-200/60 dark:border-slate-700">
           <h4 class="font-bold text-slate-800 dark:text-slate-100 text-xs flex items-center space-x-1.5">
             <i data-lucide="school" class="w-4 h-4 text-brand-600 dark:text-brand-400"></i>
-            <span>학급 선택 (전자칠판 게시용)</span>
+            <span>학급 선택 (전자칠판 · 모바일 공통)</span>
           </h4>
 
           <div class="grid grid-cols-2 gap-3">
@@ -790,23 +1052,90 @@
           </div>
 
           <p class="text-[11px] text-slate-400 leading-normal">
-            * 학급 전자칠판 전체가 함께 보는 시스템으로, 번호나 이름 등의 개인 정보 없이 학년과 반 단위로 시간표 및 급식, 학사일정이 자동 운영됩니다.
+            * 학급 전자칠판과 개인 스마트폰에서 번호·이름 등 개인 정보 없이 학년과 반 단위로 시간표, 급식, 학사일정이 자동 운영됩니다.
           </p>
         </div>
 
-        <!-- Guide Notice -->
-        <div class="bg-brand-50 dark:bg-brand-950/40 p-3 rounded-xl border border-brand-200/70 dark:border-brand-800/60 text-[11px] text-brand-800 dark:text-brand-300 flex items-start space-x-2">
-          <i data-lucide="sparkles" class="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0 mt-0.5"></i>
-          <span>선택한 학년/반의 오늘 시간표와 주간 전체 시간표, 관련 학사일정이 전자칠판에 상시 동기화됩니다.</span>
+        <!-- Quick jump to Widget Customizer -->
+        <button type="button" id="btn-jump-widget-customizer" class="w-full p-3.5 rounded-2xl bg-gradient-to-r from-brand-50 to-indigo-50/70 dark:from-brand-950/50 dark:to-indigo-950/40 border border-brand-200/80 dark:border-brand-800/70 flex items-center justify-between text-left hover:shadow-xs transition cursor-pointer group">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+              <i data-lucide="layout-grid" class="w-4 h-4"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs font-extrabold text-slate-900 dark:text-white">대시보드 위젯 선택 · 위치 고르기</div>
+              <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">16종 위젯 중 원하는 위젯을 골라 전광판 칸에 자유롭게 배치하세요</div>
+            </div>
+          </div>
+          <i data-lucide="chevron-right" class="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0 group-hover:translate-x-0.5 transition-transform"></i>
+        </button>
+      </div>
+
+      <!-- PANEL 2: 간소화된 전광판 위젯 미리보기 & 1-클릭 교체 편집기 -->
+      <div id="settings-panel-widgets" class="hidden p-4 sm:p-5 overflow-y-auto space-y-3.5 text-xs flex-1">
+        <!-- 1. 기초 사용 안내 + 빠른 추천 프리셋 -->
+        <div class="bg-brand-50/70 dark:bg-brand-950/35 border border-brand-200/70 dark:border-brand-800/60 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="flex items-start gap-2 min-w-0">
+            <i data-lucide="info" class="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0 mt-0.5"></i>
+            <p class="text-[11px] sm:text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+              <strong class="font-extrabold text-brand-700 dark:text-brand-300">사용 방법:</strong>
+              아래 전광판 그림에서 <strong>바꿀 칸을 누른 뒤</strong>, 아래 목록에서 원하는 위젯을 고르면 바로 바뀝니다.
+              <span class="text-slate-500 dark:text-slate-400">(이미 배치된 위젯을 누르면 서로 자리가 교체되고, 칸을 비우면 남은 위젯이 자동으로 커져 화면을 꽉 채웁니다.)</span>
+            </p>
+          </div>
+          <div class="flex items-center gap-1 shrink-0 flex-wrap">
+            <button type="button" data-widget-preset="default" class="widget-preset-btn px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:border-brand-500 hover:text-brand-600 transition cursor-pointer">기본 표준</button>
+            <button type="button" data-widget-preset="classroom" class="widget-preset-btn px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:border-brand-500 hover:text-brand-600 transition cursor-pointer">학급 운영</button>
+            <button type="button" data-widget-preset="study" class="widget-preset-btn px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:border-brand-500 hover:text-brand-600 transition cursor-pointer">학습 집중</button>
+            <button type="button" id="btn-reset-widget-layout" class="px-2 py-1 rounded-lg text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer">초기화</button>
+          </div>
+        </div>
+
+        <!-- 2. 간소화된 학급 전광판 3열 · 7칸 미니 미리보기 (실제 화면 비율) -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between px-0.5">
+            <h4 class="font-extrabold text-slate-900 dark:text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <i data-lucide="monitor" class="w-4 h-4 text-brand-600 dark:text-brand-400"></i>
+              <span>학급 전광판 미리보기</span>
+              <span class="text-[11px] font-semibold text-slate-400">(최대 7칸 · 한 화면 꽉 채움 고정)</span>
+            </h4>
+            <span id="widget-swap-status-hint" class="text-[11px] font-extrabold text-brand-600 dark:text-brand-400">바꿀 칸을 선택하세요</span>
+          </div>
+
+          <div id="widget-mini-board" class="grid grid-cols-1 md:grid-cols-3 gap-2 p-2.5 rounded-2xl bg-slate-100/90 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700/80">
+            <!-- JS에서 실제 전광판 비율(좌 2칸 / 중 2칸 / 우 3칸)로 렌더링 -->
+          </div>
+        </div>
+
+        <!-- 3. 선택한 칸에 넣을 위젯 고르기 (단순 1-클릭 교체) -->
+        <div class="space-y-2 pt-0.5">
+          <div class="flex items-center justify-between gap-2 px-0.5">
+            <h4 class="font-extrabold text-slate-900 dark:text-white text-xs sm:text-sm flex items-center gap-1.5 min-w-0">
+              <i data-lucide="replace" class="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0"></i>
+              <span id="widget-picker-target-title" class="truncate">[좌측 상단] 칸에 넣을 위젯 선택</span>
+            </h4>
+            <button type="button" id="btn-empty-selected-slot" class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 border border-rose-200/80 dark:border-rose-800/70 shrink-0 transition cursor-pointer">
+              이 칸 비우기 (남은 위젯 확대)
+            </button>
+          </div>
+
+          <div id="widget-simple-picker-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+            <!-- JS 렌더링 -->
+          </div>
         </div>
       </div>
 
       <!-- Modal Footer -->
-      <div class="p-4 border-t border-slate-100 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/80 flex items-center justify-between">
+      <div class="p-4 border-t border-slate-100 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/80 flex items-center justify-between shrink-0">
         <span class="text-[11px] font-medium text-slate-400 dark:text-slate-500">금호고 1학년 2반 김민혁</span>
-        <button id="btn-save-settings" class="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold rounded-xl shadow transition">
-          학급 저장하기
-        </button>
+        <div class="flex items-center gap-2">
+          <button type="button" id="btn-done-widget-settings" class="hidden px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold rounded-xl shadow transition cursor-pointer">
+            배치 완료
+          </button>
+          <button id="btn-save-settings" class="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold rounded-xl shadow transition cursor-pointer">
+            학급 저장하기
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -863,14 +1192,6 @@
           <div>
             <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">목표 날짜</label>
             <input type="date" id="input-custom-dday-date" class="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 text-slate-800 dark:text-slate-100 rounded-xl px-3 py-2 font-medium focus:ring-2 focus:ring-brand-500 text-xs">
-          </div>
-          <div>
-            <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">응원 문구 (학교 공식 고정)</label>
-            <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/70 dark:border-slate-700 flex items-center justify-between text-xs">
-              <span class="text-slate-400">공식 구호</span>
-              <span class="font-bold text-brand-700 dark:text-brand-300">꿈을 향해 진취(進取)하는 금호인!</span>
-            </div>
-            <p class="text-[10px] text-slate-400 mt-1">* 응원 문구는 학교 공식 구호로 상시 유지되며 변경되지 않습니다.</p>
           </div>
         </div>
 
@@ -952,7 +1273,7 @@
         </div>
 
         <div class="text-[11px] text-slate-400 leading-normal">
-          본 서비스는 교육부 나이스(NEIS) 오픈 API를 활용하여 제작된 금호고등학교 학생 편의용 비공식 웹 앱입니다.
+          본 서비스는 금호고등학교 학생 편의를 위해 제작된 비공식 웹 앱입니다.
         </div>
       </div>
     </div>
@@ -979,18 +1300,52 @@
 
       <!-- Modal Body -->
       <div class="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs flex-1">
-        <!-- 1. Teacher Name Input Section -->
-        <div id="slot-teacher-section" class="space-y-2 bg-slate-50 dark:bg-slate-700/40 p-4 rounded-2xl border border-slate-200/60 dark:border-slate-700">
-          <label class="block font-bold text-slate-800 dark:text-slate-100 text-xs flex items-center space-x-1.5">
-            <i data-lucide="user" class="w-4 h-4 text-brand-600 dark:text-brand-400"></i>
-            <span>담당 선생님 성함</span>
-          </label>
-          <div class="flex items-center space-x-2">
-            <input type="text" id="input-slot-teacher" placeholder="예: 홍길동" maxlength="10" class="flex-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 text-slate-800 dark:text-slate-100 rounded-xl px-3 py-2 font-medium focus:ring-2 focus:ring-brand-500 text-xs">
+        <!-- 1. Timetable Edit Trigger Button (1차 버튼 표시 -> 클릭 시 내부 수정 패널 열림) -->
+        <div id="slot-teacher-section" class="bg-slate-50 dark:bg-slate-700/40 rounded-2xl border border-slate-200/60 dark:border-slate-700 overflow-hidden">
+          <button type="button" id="btn-toggle-slot-subject-edit" class="w-full p-3.5 flex items-center justify-between gap-2 text-left hover:bg-slate-100/80 dark:hover:bg-slate-700/70 transition cursor-pointer">
+            <div class="flex items-center space-x-2.5 min-w-0">
+              <div class="w-8 h-8 rounded-xl bg-brand-50 dark:bg-brand-900/50 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0">
+                <i data-lucide="pencil" class="w-4 h-4"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-extrabold text-slate-800 dark:text-slate-100 text-xs">시간표 수정</span>
+                  <span id="slot-modified-pill" class="hidden text-[10px] font-extrabold px-1.5 py-0.2 rounded-full bg-brand-600 text-white">수정됨</span>
+                </div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5" id="slot-edit-summary-text">변동된 과목명과 담당 선생님 이름을 입력합니다.</p>
+              </div>
+            </div>
+            <span id="slot-edit-toggle-label" class="text-[11px] font-extrabold text-brand-600 dark:text-brand-400 bg-white dark:bg-slate-800 border border-brand-200/80 dark:border-brand-800 px-2.5 py-1 rounded-lg shrink-0">수정하기</span>
+          </button>
+
+          <!-- 2차 펼침 영역: 과목명 & 담당 선생님 수정 폼 -->
+          <div id="slot-subject-edit-panel" class="hidden px-4 pb-4 pt-2 border-t border-slate-200/70 dark:border-slate-700/80 space-y-2.5 animate-fadeIn">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-bold text-slate-500 dark:text-slate-400">적용 범위</span>
+              <button type="button" id="btn-reset-slot-subject" class="hidden text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline cursor-pointer">원래 과목 복원</button>
+            </div>
+
+            <!-- 적용 범위 선택 (이번 주만 임시 변경 vs 매주 고정 변경) -->
+            <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80" id="slot-edit-scope-selector">
+              <button type="button" data-slot-scope="week" class="slot-scope-btn py-1.5 rounded-lg text-[11px] font-extrabold bg-white dark:bg-slate-700 text-brand-700 dark:text-brand-300 shadow-2xs transition cursor-pointer">이번 주만 변경</button>
+              <button type="button" data-slot-scope="permanent" class="slot-scope-btn py-1.5 rounded-lg text-[11px] font-bold text-slate-500 dark:text-slate-400 transition cursor-pointer">매주 고정 변경</button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label for="input-slot-subject" class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">수업 과목명</label>
+                <input type="text" id="input-slot-subject" placeholder="예: 공통수학2, 체육2, 공강" maxlength="20" class="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 text-slate-800 dark:text-slate-100 rounded-xl px-3 py-2 font-bold focus:ring-2 focus:ring-brand-500 text-xs">
+              </div>
+              <div>
+                <label for="input-slot-teacher" class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">담당 선생님 성함</label>
+                <input type="text" id="input-slot-teacher" placeholder="예: 홍길동" maxlength="10" class="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 text-slate-800 dark:text-slate-100 rounded-xl px-3 py-2 font-medium focus:ring-2 focus:ring-brand-500 text-xs">
+              </div>
+            </div>
+
+            <p class="text-[11px] text-slate-400 leading-normal" id="slot-original-subject-hint">
+              * 시간표 변동·보강 시 과목명과 선생님 성함을 직접 수정할 수 있습니다. (선생님은 "000T" 형태로 표시)
+            </p>
           </div>
-          <p class="text-[11px] text-slate-400 leading-normal">
-            * 성함을 입력하시면 시간표 과목 아래에 <span class="font-bold text-slate-600 dark:text-slate-300">"000T"</span> (예: 홍길동T) 형태로 표시됩니다.
-          </p>
         </div>
 
         <!-- 2. Schedules / Tasks / Memos Section -->
@@ -1044,11 +1399,144 @@
       <!-- Modal Footer -->
       <div class="p-4 border-t border-slate-100 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/80 flex items-center justify-between">
         <button id="btn-clear-slot-meta" class="text-xs font-semibold text-slate-500 hover:text-red-500 dark:text-slate-400 transition">
-          선생님/일정 비우기
+          수정/일정 초기화
         </button>
         <button id="btn-save-slot-meta" class="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold rounded-xl shadow transition">
           저장하기
         </button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- MODAL: Update Onboarding Notice (업데이트 안내 및 위젯 설정 가이드) -->
+  <div id="modal-update-notice" class="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm hidden flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-white dark:bg-slate-800 rounded-3xl max-w-xl w-full max-h-[92vh] overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-700 flex flex-col animate-scaleUp">
+      <!-- Header -->
+      <div class="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-700/80 flex items-center justify-between shrink-0">
+        <div class="flex items-center space-x-2.5">
+          <div class="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-xs shrink-0">
+            <i data-lucide="sparkles" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-brand-50 dark:bg-brand-900/60 text-brand-700 dark:text-brand-300 border border-brand-200/80 dark:border-brand-700">NEW UPDATE</span>
+              <h3 class="text-base font-extrabold text-slate-900 dark:text-white">금호고 스쿨메이트 업데이트 안내</h3>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">이제 전광판 위젯을 우리 반 스타일대로 자유롭게 바꿀 수 있어요!</p>
+          </div>
+        </div>
+        <button type="button" id="btn-update-notice-x" class="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg cursor-pointer" title="닫기">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Body -->
+      <div class="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
+        <!-- 움직이는 위젯 설정 애니메이션 가이드 -->
+        <div class="update-demo-stage rounded-2xl bg-slate-900 border border-slate-700/80 p-3.5 relative overflow-hidden select-none" aria-label="위젯 설정 방법 움직이는 가이드">
+          <!-- 상단 가상 헤더 & 단계 표시 -->
+          <div class="flex items-center justify-between mb-2.5 pb-2 border-b border-slate-800">
+            <div class="flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-brand-400"></span>
+              <span class="text-[11px] font-extrabold text-white">금호고 스쿨메이트</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="update-demo-step-pill text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-brand-600/90 text-white">
+                <span class="demo-step-t1">① 설정(⚙️) → 위젯 배치 열기</span>
+                <span class="demo-step-t2">② 바꿀 전광판 칸 선택</span>
+                <span class="demo-step-t3">③ 원하는 위젯 클릭 · 즉시 적용!</span>
+              </span>
+              <span class="update-demo-gear-btn w-6 h-6 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center text-[11px]">⚙️</span>
+            </div>
+          </div>
+
+          <!-- 중앙 가상 3열 전광판 미니 프리뷰 -->
+          <div class="grid grid-cols-3 gap-2 mb-2.5">
+            <div class="flex flex-col gap-1.5">
+              <div class="rounded-lg bg-slate-800/90 border border-slate-700/80 px-2 py-1.5 text-[10px] font-bold text-slate-300 truncate">실시간 교시</div>
+              <div class="rounded-lg bg-slate-800/90 border border-slate-700/80 px-2 py-4 text-[10px] font-bold text-slate-300 text-center">오늘 시간표</div>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <div class="rounded-lg bg-slate-800/90 border border-slate-700/80 px-2 py-1.5 text-[10px] font-bold text-slate-300 truncate">날짜 · 시계</div>
+              <div class="rounded-lg bg-slate-800/90 border border-slate-700/80 px-2 py-4 text-[10px] font-bold text-slate-300 text-center">오늘의 급식</div>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <div class="rounded-lg bg-brand-700/80 border border-brand-500/70 px-2 py-1.5 text-[10px] font-extrabold text-white truncate">🎯 주요 D-Day</div>
+              <!-- 교체 애니메이션 대상 칸 (우측 중단) -->
+              <div class="update-demo-target-slot rounded-lg px-2 py-1.5 text-[10px] font-extrabold border-2 relative overflow-hidden">
+                <span class="demo-slot-old text-sky-200 truncate block">⛅ 실시간 날씨</span>
+                <span class="demo-slot-new text-emerald-200 truncate block">📝 수행평가 알리미</span>
+              </div>
+              <div class="rounded-lg bg-slate-800/90 border border-slate-700/80 px-2 py-1.5 text-[10px] font-bold text-slate-300 truncate">📅 학사일정</div>
+            </div>
+          </div>
+
+          <!-- 하단 가상 위젯 선택 바 -->
+          <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-800">
+            <div class="update-demo-pick-btn rounded-lg px-2 py-1.5 text-[10px] font-extrabold border text-center truncate">📝 수행평가 알리미</div>
+            <div class="rounded-lg bg-slate-800/80 border border-slate-700/70 px-2 py-1.5 text-[10px] font-bold text-slate-400 text-center truncate">⏱️ 수업 타이머</div>
+            <div class="rounded-lg bg-slate-800/80 border border-slate-700/70 px-2 py-1.5 text-[10px] font-bold text-slate-400 text-center truncate">🎲 번호 추첨기</div>
+          </div>
+
+          <!-- 움직이는 가상 마우스 커서 + 클릭 파동 -->
+          <div class="update-demo-cursor" aria-hidden="true">
+            <span class="update-demo-ripple"></span>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="#FFFFFF" stroke="#0F172A" stroke-width="2">
+              <path d="M4 3l7.5 17 2.6-6.2L20.5 11 4 3z"></path>
+            </svg>
+          </div>
+        </div>
+
+        <!-- 핵심 사용 방법 3단계 요약 -->
+        <div class="space-y-2 text-xs">
+          <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/70 dark:border-slate-700">
+            <span class="w-5 h-5 rounded-full bg-brand-600 text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">1</span>
+            <p class="text-slate-700 dark:text-slate-200 leading-relaxed">
+              우측 상단 <strong class="text-slate-900 dark:text-white">설정(⚙️) → 대시보드 위젯 배치</strong>로 들어가면 전광판 미리보기가 나타납니다.
+            </p>
+          </div>
+          <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/70 dark:border-slate-700">
+            <span class="w-5 h-5 rounded-full bg-brand-600 text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">2</span>
+            <p class="text-slate-700 dark:text-slate-200 leading-relaxed">
+              미리보기에서 <strong class="text-slate-900 dark:text-white">바꿀 칸을 클릭</strong>한 뒤 아래 목록에서 원하는 위젯(수행평가 모아보기, 타이머, 랜덤 추첨기, 알림장, 영단어 등)을 누르면 즉시 교체됩니다.
+            </p>
+          </div>
+          <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/70 dark:border-slate-700">
+            <span class="w-5 h-5 rounded-full bg-brand-600 text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">3</span>
+            <p class="text-slate-700 dark:text-slate-200 leading-relaxed">
+              <strong class="text-slate-900 dark:text-white">추천 모드(기본 표준 · 학급 운영 · 학습 집중)</strong> 버튼으로 전광판 구성을 한 번에 바꿀 수도 있습니다.
+            </p>
+          </div>
+        </div>
+
+        <!-- 별도 안내: 시간표 변동 시 수정 기능 추가 -->
+        <div class="p-3 rounded-2xl bg-brand-50/75 dark:bg-brand-950/40 border border-brand-200/80 dark:border-brand-800/70 flex items-start gap-2.5 text-xs">
+          <div class="w-7 h-7 rounded-lg bg-brand-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+            <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="font-extrabold text-brand-800 dark:text-brand-200">시간표 수정 기능 추가</div>
+            <p class="text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed mt-0.5">
+              보강이나 수업 교체 등으로 시간표가 바뀌는 경우를 대비해, 시간표의 각 교시를 눌러 <strong>[시간표 수정]</strong> 버튼으로 바뀐 <strong>과목명과 담당 선생님 이름</strong>을 직접 수정(이번 주만 변경 / 매주 고정 변경)할 수 있도록 추가했습니다.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="p-4 border-t border-slate-100 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/80 flex items-center justify-between gap-2 shrink-0 flex-wrap">
+        <button type="button" id="btn-update-notice-never" class="text-xs font-bold text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 px-2 py-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-700/60 transition cursor-pointer">
+          다시 보지 않기
+        </button>
+        <div class="flex items-center gap-2">
+          <button type="button" id="btn-update-notice-close" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-600 transition cursor-pointer">
+            닫기
+          </button>
+          <button type="button" id="btn-update-notice-try-widgets" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-brand-600 hover:bg-brand-700 text-white shadow-xs transition cursor-pointer">
+            위젯 설정 바로가기
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -1060,6 +1548,6 @@
   </div>
 
   <!-- Main JavaScript -->
-  <script src="app.js?v=20261212"></script>
+  <script src="app.js?v=20261216i"></script>
 </body>
 </html>

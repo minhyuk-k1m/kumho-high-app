@@ -790,6 +790,30 @@ function isTeacherDisabledSlot(subject, dayIndex, perio) {
   return false;
 }
 
+function getEffectiveSlotOverride(meta, weekMonday) {
+  if (!meta) return { customSubject: '', teacher: '', hasWeeklyOverride: false, isSubjectModified: false };
+  const wk = (meta.weeklyOverrides && weekMonday && meta.weeklyOverrides[weekMonday]) || null;
+  const customSubject = (wk && wk.subject !== undefined) ? wk.subject : (meta.customSubject || '');
+  const teacher = (wk && wk.teacher !== undefined) ? wk.teacher : (meta.teacher || '');
+  return {
+    customSubject: (customSubject || '').trim(),
+    teacher: (teacher || '').trim(),
+    hasWeeklyOverride: !!wk,
+    isSubjectModified: Boolean((customSubject || '').trim())
+  };
+}
+
+function setSlotEditScope(scope) {
+  if (!currentActiveSlot) return;
+  currentActiveSlot.editScope = scope === 'permanent' ? 'permanent' : 'week';
+  document.querySelectorAll('#slot-edit-scope-selector .slot-scope-btn').forEach(btn => {
+    const active = btn.dataset.slotScope === currentActiveSlot.editScope;
+    btn.className = active
+      ? 'slot-scope-btn py-1.5 rounded-lg text-[11px] font-extrabold bg-white dark:bg-slate-700 text-brand-700 dark:text-brand-300 shadow-2xs transition cursor-pointer'
+      : 'slot-scope-btn py-1.5 rounded-lg text-[11px] font-bold text-slate-500 dark:text-slate-400 transition cursor-pointer';
+  });
+}
+
 function openTimetableSlotModal(slotKey, grade, classNm, dayIndex, dayName, perio, subject, weekMonday) {
   const g = parseInt(grade, 10) || state.selectedGrade || 1;
   const c = parseInt(classNm, 10) || state.selectedClass || 1;
@@ -799,7 +823,10 @@ function openTimetableSlotModal(slotKey, grade, classNm, dayIndex, dayName, peri
   const subj = (subject ? decodeURIComponent(subject) : '수업');
   const key = slotKey || `g${g}_c${c}_d${dIdx}_p${p}`;
   const currentWeekMonday = weekMonday || (state.timetableMonday ? formatDateYYYYMMDD(state.timetableMonday) : formatDateYYYYMMDD(getMondayOfWeek(state.currentDate)));
-  const hideTeacher = isTeacherDisabledSlot(subj, dIdx, p);
+  const originalSubj = getSupplementalSubject(g, c, dIdx - 1, p);
+  const meta = (state.customTimetableMeta && state.customTimetableMeta[key]) || {};
+  const eff = getEffectiveSlotOverride(meta, currentWeekMonday);
+  const initialScope = (meta.weeklyOverrides && meta.weeklyOverrides[currentWeekMonday]) ? 'week' : (meta.customSubject ? 'permanent' : 'week');
 
   currentActiveSlot = {
     slotKey: key,
@@ -810,7 +837,8 @@ function openTimetableSlotModal(slotKey, grade, classNm, dayIndex, dayName, peri
     dayName: dName,
     perio: p,
     subject: subj,
-    hideTeacher: hideTeacher,
+    originalSubject: originalSubj,
+    editScope: initialScope,
     selectedTag: '수행',
     schedules: []
   };
@@ -818,6 +846,9 @@ function openTimetableSlotModal(slotKey, grade, classNm, dayIndex, dayName, peri
   const titleEl = document.getElementById('modal-timetable-slot-title');
   const subEl = document.getElementById('modal-timetable-slot-sub');
   const teacherSection = document.getElementById('slot-teacher-section');
+  const subjectInput = document.getElementById('input-slot-subject');
+  const resetSubjBtn = document.getElementById('btn-reset-slot-subject');
+  const origHintEl = document.getElementById('slot-original-subject-hint');
   const teacherInput = document.getElementById('input-slot-teacher');
   const newScheduleInput = document.getElementById('input-slot-new-schedule');
 
@@ -826,26 +857,36 @@ function openTimetableSlotModal(slotKey, grade, classNm, dayIndex, dayName, peri
     const mondayObj = parseYMDString(currentWeekMonday);
     const fridayObj = new Date(mondayObj.getFullYear(), mondayObj.getMonth(), mondayObj.getDate() + 4);
     const weekStr = `${mondayObj.getMonth() + 1}.${mondayObj.getDate()}~${fridayObj.getMonth() + 1}.${fridayObj.getDate()}`;
-    subEl.textContent = hideTeacher
-      ? `${g}학년 ${c}반 · ${weekStr} 주간 일정 관리`
-      : `${g}학년 ${c}반 · ${weekStr} 주간 일정 및 담당 선생님`;
+    subEl.textContent = `${g}학년 ${c}반 · ${weekStr} 시간표 수정 및 일정 관리`;
   }
 
-  // 공강, 수요일 6~7교시, 진로활동 시간에는 담당 선생님 성함 입력란 숨김
-  if (teacherSection) {
-    if (hideTeacher) {
-      teacherSection.classList.add('hidden');
-    } else {
-      teacherSection.classList.remove('hidden');
-    }
+  // 모든 교시에서 1차 '시간표 수정' 버튼 표시 -> 클릭 시 내부 수정 폼 펼침 (초기엔 닫힘)
+  if (teacherSection) teacherSection.classList.remove('hidden');
+  const editPanel = document.getElementById('slot-subject-edit-panel');
+  const toggleLabel = document.getElementById('slot-edit-toggle-label');
+  const modifiedPill = document.getElementById('slot-modified-pill');
+  const summaryText = document.getElementById('slot-edit-summary-text');
+  if (editPanel) editPanel.classList.add('hidden');
+  if (toggleLabel) toggleLabel.textContent = '수정하기';
+  if (modifiedPill) modifiedPill.classList.toggle('hidden', !eff.isSubjectModified);
+  if (summaryText) {
+    const teacherTag = eff.teacher ? (eff.teacher.endsWith('T') || eff.teacher.endsWith('t') ? eff.teacher : `${eff.teacher}T`) : '선생님 미지정';
+    summaryText.textContent = `현재: ${eff.customSubject || subj} · ${teacherTag}`;
+  }
+  if (subjectInput) subjectInput.value = eff.customSubject || subj;
+  if (resetSubjBtn) {
+    resetSubjBtn.classList.toggle('hidden', !eff.isSubjectModified && subj === originalSubj);
+  }
+  if (origHintEl) {
+    origHintEl.textContent = eff.isSubjectModified
+      ? `* 수정된 시간표입니다. (원래 공식 과목: ${originalSubj}) · 선생님은 "000T"로 표시`
+      : `* 시간표 변동·보강 시 과목명과 선생님 성함을 직접 수정할 수 있습니다. (원래 과목: ${originalSubj})`;
   }
 
-  // 태그 초기화: 기본값 '수행'
+  setSlotEditScope(initialScope);
   setSlotActiveTag('수행');
 
-  const meta = (state.customTimetableMeta && state.customTimetableMeta[key]) || {};
-  let teacher = hideTeacher ? '' : (meta.teacher || '');
-  if (teacherInput) teacherInput.value = teacher.replace(/T$/i, '');
+  if (teacherInput) teacherInput.value = (eff.teacher || '').replace(/T$/i, '');
 
   const weekSchedules = getSlotSchedulesForWeek(meta, currentWeekMonday);
   currentActiveSlot.schedules = JSON.parse(JSON.stringify(weekSchedules));
@@ -927,11 +968,16 @@ function addSlotSchedule() {
 
 function saveCurrentSlotMeta() {
   if (!currentActiveSlot || !currentActiveSlot.slotKey) return;
+  const subjectInput = document.getElementById('input-slot-subject');
   const teacherInput = document.getElementById('input-slot-teacher');
-  const rawTeacher = (!currentActiveSlot.hideTeacher && teacherInput) ? teacherInput.value.trim() : '';
-  const formattedTeacher = currentActiveSlot.hideTeacher ? '' : formatTeacherName(rawTeacher);
+  const rawSubject = subjectInput ? subjectInput.value.trim() : '';
+  const rawTeacher = teacherInput ? teacherInput.value.trim() : '';
+  const formattedTeacher = formatTeacherName(rawTeacher);
   const schedules = currentActiveSlot.schedules || [];
   const weekMonday = currentActiveSlot.weekMonday;
+  const scope = currentActiveSlot.editScope || 'week';
+  const origSubj = (currentActiveSlot.originalSubject || '').trim();
+  const isSubjectChanged = Boolean(rawSubject && rawSubject !== origSubj);
 
   if (!state.customTimetableMeta) state.customTimetableMeta = {};
   if (!state.customTimetableMeta[currentActiveSlot.slotKey]) {
@@ -939,8 +985,27 @@ function saveCurrentSlotMeta() {
   }
 
   const slotMeta = state.customTimetableMeta[currentActiveSlot.slotKey];
-  slotMeta.teacher = formattedTeacher;
   if (!slotMeta.weeklySchedules) slotMeta.weeklySchedules = {};
+  if (!slotMeta.weeklyOverrides) slotMeta.weeklyOverrides = {};
+
+  if (scope === 'week') {
+    // 이번 주만 임시 변동 저장
+    const existingPermTeacher = (slotMeta.teacher || '').trim();
+    const hasCustomTeacherDiff = formattedTeacher !== existingPermTeacher;
+    if (isSubjectChanged || hasCustomTeacherDiff) {
+      slotMeta.weeklyOverrides[weekMonday] = {
+        subject: isSubjectChanged ? rawSubject : '',
+        teacher: formattedTeacher
+      };
+    } else {
+      delete slotMeta.weeklyOverrides[weekMonday];
+    }
+  } else {
+    // 매주 고정 변경 저장
+    slotMeta.customSubject = isSubjectChanged ? rawSubject : '';
+    slotMeta.teacher = formattedTeacher;
+    delete slotMeta.weeklyOverrides[weekMonday];
+  }
 
   if (schedules.length > 0) {
     slotMeta.weeklySchedules[weekMonday] = schedules;
@@ -948,21 +1013,26 @@ function saveCurrentSlotMeta() {
     delete slotMeta.weeklySchedules[weekMonday];
   }
 
-  // 선생님 및 주차별 일정 모두 비어있을 시 키 삭제
-  if (!slotMeta.teacher && Object.keys(slotMeta.weeklySchedules).length === 0) {
+  // 모든 수정/선생님/일정 데이터가 비어있을 시 키 정리
+  const hasSchedules = Object.keys(slotMeta.weeklySchedules || {}).length > 0;
+  const hasOverrides = Object.keys(slotMeta.weeklyOverrides || {}).length > 0;
+  if (!slotMeta.teacher && !slotMeta.customSubject && !hasSchedules && !hasOverrides) {
     delete state.customTimetableMeta[currentActiveSlot.slotKey];
   }
 
   saveCustomTimetableMeta();
   closeModal('modal-timetable-detail');
-  showToast('시간표 정보가 저장되었습니다.');
+  showToast(isSubjectChanged ? `시간표가 '${rawSubject}'(으)로 수정되었습니다.` : '시간표 정보가 저장되었습니다.');
 
   renderTimetable(state.selectedGrade, state.selectedClass);
+  if (typeof renderTasksTodoWidget === 'function') renderTasksTodoWidget();
 }
 
 function clearCurrentSlotMeta() {
   if (!currentActiveSlot || !currentActiveSlot.slotKey) return;
+  const subjectInput = document.getElementById('input-slot-subject');
   const teacherInput = document.getElementById('input-slot-teacher');
+  if (subjectInput) subjectInput.value = currentActiveSlot.originalSubject || '';
   if (teacherInput) teacherInput.value = '';
   currentActiveSlot.schedules = [];
   renderSlotSchedulesList();
@@ -970,18 +1040,25 @@ function clearCurrentSlotMeta() {
   if (state.customTimetableMeta && state.customTimetableMeta[currentActiveSlot.slotKey]) {
     const slotMeta = state.customTimetableMeta[currentActiveSlot.slotKey];
     slotMeta.teacher = '';
+    slotMeta.customSubject = '';
     if (slotMeta.weeklySchedules && currentActiveSlot.weekMonday) {
       delete slotMeta.weeklySchedules[currentActiveSlot.weekMonday];
     }
-    if (Object.keys(slotMeta.weeklySchedules || {}).length === 0) {
+    if (slotMeta.weeklyOverrides && currentActiveSlot.weekMonday) {
+      delete slotMeta.weeklyOverrides[currentActiveSlot.weekMonday];
+    }
+    const hasSchedules = Object.keys(slotMeta.weeklySchedules || {}).length > 0;
+    const hasOverrides = Object.keys(slotMeta.weeklyOverrides || {}).length > 0;
+    if (!hasSchedules && !hasOverrides) {
       delete state.customTimetableMeta[currentActiveSlot.slotKey];
     }
   }
   saveCustomTimetableMeta();
   closeModal('modal-timetable-detail');
-  showToast('해당 주차 시간표 일정이 초기화되었습니다.');
+  showToast('해당 교시의 수정 내용과 일정이 원래대로 초기화되었습니다.');
 
   renderTimetable(state.selectedGrade, state.selectedClass);
+  if (typeof renderTasksTodoWidget === 'function') renderTasksTodoWidget();
 }
 
 // 4-2. 전자칠판 대화면 전용 실시간 일과 및 키오스크 모드 (2단계)
@@ -1172,42 +1249,28 @@ function updateRealtimeBoard() {
     clockTimeEl.textContent = `${String(hour12).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   }
 
-  const boardClassEl = document.getElementById('live-board-class-name');
-  if (boardClassEl) {
-    const grade = state.selectedGrade || 1;
-    const classNm = state.selectedClass || 1;
-    boardClassEl.textContent = state.isSmartphone
-      ? `${grade}학년 ${classNm}반 스마트 보드`
-      : `${grade}학년 ${classNm}반 전자칠판 · 실시간 일과`;
-  }
-
   const status = getCurrentPeriodStatus(now);
   const periodTextEl = document.getElementById('live-period-text');
-  const periodDescEl = document.getElementById('live-period-desc');
   const periodBadgeEl = document.getElementById('live-period-badge');
   const headlineEl = document.getElementById('live-period-headline');
+  const subEl = document.getElementById('live-period-sub');
 
   // 오늘 시간표에서 교시별 과목/선생님 조회
   const todayPeriods = state.homeTodayPeriods || [];
   const findPeriod = (p) => todayPeriods.find(item => item.perio === p);
-  const describePeriod = (p) => {
-    const item = findPeriod(p);
-    if (!item) return `${p}교시`;
-    return `${p}교시 ${item.subject}${item.teacher ? ` (${item.teacher})` : ''}`;
-  };
 
-  // 다음 교시 계산 (교시 시작 시각 기준)
+  // 교시 시작/종료 시각 기준 (분 단위)
   const PERIOD_STARTS = { 1: 520, 2: 580, 3: 640, 4: 700, 5: 810, 6: 870, 7: 930 };
+  const PERIOD_ENDS = { 1: 570, 2: 630, 3: 690, 4: 750, 5: 860, 6: 920, 7: 980 };
   const totalM = now.getHours() * 60 + now.getMinutes();
   let nextPerio = null;
   for (let p = 1; p <= 7; p++) {
     if (PERIOD_STARTS[p] > totalM) { nextPerio = p; break; }
   }
-  const startStr = (p) => `${String(Math.floor(PERIOD_STARTS[p] / 60)).padStart(2, '0')}:${String(PERIOD_STARTS[p] % 60).padStart(2, '0')}`;
 
   let badgeLabel = status.label;
   let headline = status.desc;
-  let desc = '';
+  let subInfo = '';
   let badgeVariant = status.statusType === 'class' ? 'live-badge-class'
     : status.statusType === 'lunch' ? 'live-badge-lunch'
     : (status.statusType === 'break' || status.statusType === 'morning') ? 'live-badge-break'
@@ -1216,18 +1279,26 @@ function updateRealtimeBoard() {
   if (state.homeTodaySpecialStatus && status.statusType !== 'weekend') {
     badgeLabel = state.homeTodaySpecialStatus.badge;
     headline = state.homeTodaySpecialStatus.headline;
-    desc = state.homeTodaySpecialStatus.desc || '';
     badgeVariant = state.homeTodaySpecialStatus.variant || 'live-badge-idle';
   } else if (status.statusType === 'class' && status.currentPerio) {
     badgeLabel = `${status.currentPerio}교시 수업 중`;
     const item = findPeriod(status.currentPerio);
-    headline = item ? `지금은 ${describePeriod(status.currentPerio)}` : status.label;
-    desc = status.desc;
+    headline = item ? `지금은 ${status.currentPerio}교시 ${item.subject} 시간` : `지금은 ${status.currentPerio}교시 수업 시간`;
+    const remainMin = Math.max(1, (PERIOD_ENDS[status.currentPerio] || totalM) - totalM);
+    const subParts = [];
+    if (item && item.teacher) subParts.push(item.teacher);
+    subParts.push(`${remainMin}분 남음`);
+    subInfo = subParts.join(' · ');
   } else if (status.statusType === 'break' || status.statusType === 'lunch' || status.statusType === 'morning') {
     badgeLabel = status.statusType === 'break' ? '쉬는 시간' : status.statusType === 'lunch' ? '점심시간 🍽️' : '등교 · 자습';
     if (nextPerio && todayPeriods.length) {
-      headline = `다음 시간 ▶ ${describePeriod(nextPerio)}`;
-      desc = `${startStr(nextPerio)} 시작 · ${findPeriod(nextPerio) && findPeriod(nextPerio).isFree ? '자율 시간입니다.' : '교과서와 준비물을 미리 챙겨주세요.'}`;
+      const nextItem = findPeriod(nextPerio);
+      headline = nextItem ? `다음 시간 ▶ ${nextPerio}교시 ${nextItem.subject}` : `다음 시간 ▶ ${nextPerio}교시`;
+      const remainToNext = Math.max(1, PERIOD_STARTS[nextPerio] - totalM);
+      const subParts = [];
+      if (nextItem && nextItem.teacher) subParts.push(nextItem.teacher);
+      subParts.push(`${remainToNext}분 후 시작`);
+      subInfo = subParts.join(' · ');
     } else {
       headline = status.desc;
     }
@@ -1239,9 +1310,9 @@ function updateRealtimeBoard() {
 
   if (periodTextEl) periodTextEl.textContent = badgeLabel;
   if (headlineEl) headlineEl.textContent = headline;
-  if (periodDescEl) {
-    periodDescEl.textContent = desc;
-    periodDescEl.classList.toggle('hidden', !desc);
+  if (subEl) {
+    subEl.textContent = subInfo;
+    subEl.classList.toggle('hidden', !subInfo);
   }
 
   if (periodBadgeEl) {
@@ -1640,7 +1711,6 @@ function detectAndApplySmartphoneMode() {
 function updateStudentBadge() {
   const badge = document.getElementById('header-student-badge');
   const classText = document.getElementById('header-class-text');
-  const boardClassEl = document.getElementById('live-board-class-name');
   if (!badge) return;
   const grade = state.selectedGrade || state.studentProfile.grade || 1;
   const classNm = state.selectedClass || state.studentProfile.classNm || 1;
@@ -1648,11 +1718,6 @@ function updateStudentBadge() {
     classText.textContent = state.isSmartphone
       ? `${grade}-${classNm} 학급보드`
       : `${grade}학년 ${classNm}반 학급보드`;
-  }
-  if (boardClassEl) {
-    boardClassEl.textContent = state.isSmartphone
-      ? `${grade}학년 ${classNm}반 스마트 보드`
-      : `${grade}학년 ${classNm}반 전자칠판`;
   }
   badge.classList.remove('hidden');
 }
@@ -1720,21 +1785,29 @@ function initSettingsModal() {
 
   document.getElementById('btn-settings-modal')?.addEventListener('click', () => {
     syncSettingsInputs();
+    if (typeof switchSettingsModalTab === 'function') switchSettingsModalTab('class');
     openModal('modal-settings');
   });
 
   document.getElementById('header-student-badge')?.addEventListener('click', () => {
     syncSettingsInputs();
+    if (typeof switchSettingsModalTab === 'function') switchSettingsModalTab('class');
     openModal('modal-settings');
   });
 
   document.getElementById('btn-timetable-change-class')?.addEventListener('click', () => {
     syncSettingsInputs();
+    if (typeof switchSettingsModalTab === 'function') switchSettingsModalTab('class');
     openModal('modal-settings');
   });
 
   document.getElementById('btn-close-settings-modal')?.addEventListener('click', () => {
     closeModal('modal-settings');
+  });
+
+  document.getElementById('btn-done-widget-settings')?.addEventListener('click', () => {
+    closeModal('modal-settings');
+    showToast('대시보드 위젯 배치가 저장되었습니다.');
   });
 
   document.getElementById('btn-save-settings')?.addEventListener('click', async () => {
@@ -1785,6 +1858,7 @@ function initSettingsModal() {
     renderTimetable(1, classNm, true);
     renderSchedule(state.scheduleYear, state.scheduleMonth);
     setupMajorDDays();
+    if (typeof refreshAllCustomWidgets === 'function') refreshAllCustomWidgets();
   });
 }
 
@@ -3452,11 +3526,25 @@ async function renderTimetable(grade = state.selectedGrade, classNm = state.sele
           }
         }
 
+        // 사용자 시간표 수정(임시/고정 과목명 변동) 적용
+        const slotKeyForOverride = `g${grade}_c${classNm}_d${d.offset + 1}_p${p}`;
+        const slotMetaForOverride = (state.customTimetableMeta && state.customTimetableMeta[slotKeyForOverride]) || null;
+        const effOverride = getEffectiveSlotOverride(slotMetaForOverride, fromYmd);
+        let isModified = false;
+        if (effOverride.customSubject) {
+          subject = effOverride.customSubject;
+          isModified = true;
+          isFree = (subject === '공강');
+          freeNote = isFree ? '자율' : '';
+          isChangche = (subject === '진로활동' || subject === '자율·자치활동' || subject.includes('동아리') || subject.includes('창체'));
+        }
+
         periods.push({
           perio: p,
           subject,
           isFree,
           isChangche,
+          isModified,
           freeNote,
           time: PERIOD_TIMES[p] || ''
         });
@@ -3669,8 +3757,9 @@ async function renderTimetable(grade = state.selectedGrade, classNm = state.sele
               const periodItem = d.periods.find(item => item.perio === p);
               const slotKey = `g${grade}_c${classNm}_d${d.dayIndex}_p${p}`;
               const meta = (state.customTimetableMeta && state.customTimetableMeta[slotKey]) || {};
-              const hideTeacher = isTeacherDisabledSlot(periodItem.subject, d.dayIndex, p);
-              const teacher = hideTeacher ? '' : (meta.teacher || '');
+              const effMeta = getEffectiveSlotOverride(meta, fromYmd);
+              const hideTeacher = !effMeta.teacher && isTeacherDisabledSlot(periodItem.subject, d.dayIndex, p);
+              const teacher = hideTeacher ? '' : effMeta.teacher;
               const schedules = getSlotSchedulesForWeek(meta, fromYmd);
               const teacherDisplay = teacher ? (teacher.endsWith('T') || teacher.endsWith('t') ? teacher : `${teacher}T`) : '';
 
@@ -3806,8 +3895,9 @@ async function renderTimetable(grade = state.selectedGrade, classNm = state.sele
             const periodRows = todayDayData.periods.map(item => {
               const slotKey = `g${grade}_c${classNm}_d${todayDayData.dayIndex}_p${item.perio}`;
               const meta = (state.customTimetableMeta && state.customTimetableMeta[slotKey]) || {};
-              const hideTeacher = isTeacherDisabledSlot(item.subject, todayDayData.dayIndex, item.perio);
-              const teacher = hideTeacher ? '' : (meta.teacher || '');
+              const effMeta = getEffectiveSlotOverride(meta, todayMondayYmd);
+              const hideTeacher = !effMeta.teacher && isTeacherDisabledSlot(item.subject, todayDayData.dayIndex, item.perio);
+              const teacher = hideTeacher ? '' : effMeta.teacher;
               const teacherDisplay = teacher ? (teacher.endsWith('T') || teacher.endsWith('t') ? teacher : `${teacher}T`) : '';
               return { item, slotKey, meta, teacherDisplay, schedules: getSlotSchedulesForWeek(meta, todayMondayYmd) };
             });
@@ -3984,8 +4074,9 @@ function renderMobileTimetableDayPanel(daysData, grade, classNm, fromYmd) {
         ${activeDay.periods.map(pItem => {
           const slotKey = `g${grade}_c${classNm}_d${activeDay.dayIndex}_p${pItem.perio}`;
           const meta = (state.customTimetableMeta && state.customTimetableMeta[slotKey]) || {};
-          const hideTeacher = isTeacherDisabledSlot(pItem.subject, activeDay.dayIndex, pItem.perio);
-          const teacher = hideTeacher ? '' : (meta.teacher || '');
+          const effMeta = getEffectiveSlotOverride(meta, fromYmd);
+          const hideTeacher = !effMeta.teacher && isTeacherDisabledSlot(pItem.subject, activeDay.dayIndex, pItem.perio);
+          const teacher = hideTeacher ? '' : effMeta.teacher;
           const teacherDisplay = teacher ? (teacher.endsWith('T') || teacher.endsWith('t') ? teacher : `${teacher}T`) : '';
           const schedules = getSlotSchedulesForWeek(meta, fromYmd);
 
@@ -4220,7 +4311,7 @@ function initEventListeners() {
       localStorage.removeItem(cacheKey);
     } catch (e) {}
     renderTimetable(state.selectedGrade, state.selectedClass, true);
-    showToast('나이스 공식 시간표를 새로고침했습니다.');
+    showToast('시간표를 새로고침했습니다.');
   });
 
   document.getElementById('btn-fullscreen')?.addEventListener('click', toggleKioskMode);
@@ -4281,7 +4372,7 @@ function initEventListeners() {
   // ESC 키로 모든 모달 닫기
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      ['modal-settings', 'modal-school-info', 'modal-dday-setting', 'modal-timetable-detail'].forEach(id => closeModal(id));
+      ['modal-settings', 'modal-school-info', 'modal-dday-setting', 'modal-timetable-detail', 'modal-update-notice'].forEach(id => closeModal(id));
     }
   });
 
@@ -4310,6 +4401,32 @@ function initEventListeners() {
     }
   });
 
+  document.getElementById('btn-toggle-slot-subject-edit')?.addEventListener('click', () => {
+    const panel = document.getElementById('slot-subject-edit-panel');
+    const toggleLabel = document.getElementById('slot-edit-toggle-label');
+    if (!panel) return;
+    const willOpen = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !willOpen);
+    if (toggleLabel) toggleLabel.textContent = willOpen ? '접기' : '수정하기';
+    if (willOpen) {
+      document.getElementById('input-slot-subject')?.focus();
+    }
+  });
+
+  document.getElementById('slot-edit-scope-selector')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.slot-scope-btn');
+    if (btn && btn.dataset.slotScope) {
+      setSlotEditScope(btn.dataset.slotScope);
+    }
+  });
+
+  document.getElementById('btn-reset-slot-subject')?.addEventListener('click', () => {
+    if (!currentActiveSlot) return;
+    const subjInput = document.getElementById('input-slot-subject');
+    if (subjInput) subjInput.value = currentActiveSlot.originalSubject || '';
+    showToast(`원래 과목('${currentActiveSlot.originalSubject}')으로 입력되었습니다. 저장하기를 눌러 반영하세요.`);
+  });
+
   document.getElementById('slot-schedule-list')?.addEventListener('click', (e) => {
     const delBtn = e.target.closest('.btn-delete-schedule');
     if (delBtn && delBtn.dataset.idx !== undefined) {
@@ -4321,11 +4438,1414 @@ function initEventListeners() {
     }
   });
 
-  document.querySelectorAll('#modal-settings, #modal-school-info, #modal-dday-setting, #modal-timetable-detail').forEach(modal => {
+  document.querySelectorAll('#modal-settings, #modal-school-info, #modal-dday-setting, #modal-timetable-detail, #modal-update-notice').forEach(modal => {
     modal.addEventListener('click', (e) => {
       if (e.target === modal) modal.classList.add('hidden');
     });
   });
+}
+
+// ========================================================
+// 12-B. 대시보드 자율 배치 위젯 엔진 & 신규 위젯 10종 컨트롤러
+// ========================================================
+const WIDGET_LAYOUT_STORAGE_KEY = 'kumho_dashboard_layout_v1';
+const CLASS_NOTICES_STORAGE_KEY = 'kumho_class_notices_v1';
+const CLASS_DUTY_STORAGE_KEY = 'kumho_class_duty_v1';
+const PICKER_CONFIG_STORAGE_KEY = 'kumho_random_picker_v1';
+const CUSTOM_LINKS_STORAGE_KEY = 'kumho_custom_links_v1';
+
+const DASHBOARD_WIDGET_CATALOG = [
+  // 기본 보드 위젯 (7종)
+  { id: 'live_period', name: '실시간 교시 상황판', category: 'core', catLabel: '기본 보드', icon: 'radio', defaultCol: 'left', desc: '현재 교시·수업 과목 및 쉬는 시간 다음 수업을 실시간 표시합니다.' },
+  { id: 'today_timetable', name: '오늘 우리반 시간표', category: 'core', catLabel: '기본 보드', icon: 'clock', defaultCol: 'left', desc: '오늘 1~7교시 시간표, 현재 교시(NOW), 선생님·일정 배지를 표시합니다.' },
+  { id: 'live_clock', name: '오늘 날짜 · 현재 시각', category: 'core', catLabel: '기본 보드', icon: 'calendar-clock', defaultCol: 'center', desc: '오늘 날짜와 초 단위 실시간 디지털 시계를 표시합니다.' },
+  { id: 'today_meal', name: '오늘의 급식', category: 'core', catLabel: '기본 보드', icon: 'utensils', defaultCol: 'center', desc: '오늘의 중식·석식 식단과 열량(Kcal)을 표시합니다.' },
+  { id: 'primary_dday', name: '주요 D-Day 배너', category: 'core', catLabel: '기본 보드', icon: 'target', defaultCol: 'right', desc: '우리 반 대표 목표 일정 카운트다운과 금호고 구호를 표시합니다.' },
+  { id: 'hourly_weather', name: '실시간 시간별 날씨', category: 'core', catLabel: '기본 보드', icon: 'cloud-sun', defaultCol: 'right', desc: '금호고(운암2동) 현재 ~ +3시간 기온 그래프와 강수확률을 표시합니다.' },
+  { id: 'upcoming_schedule', name: '다가오는 학사일정', category: 'core', catLabel: '기본 보드', icon: 'calendar', defaultCol: 'right', desc: '다가오는 금호고 학사일정 3개와 학교 공식 바로가기를 표시합니다.' },
+
+  // 학급 · 수업 실용 위젯 (5종)
+  { id: 'tasks_todo', name: '수행평가 · 과제 모아보기', category: 'class', catLabel: '학급·수업', icon: 'clipboard-check', defaultCol: 'center', desc: '시간표에 등록한 수행평가·준비물·숙제를 한곳에 모아 보여줍니다.' },
+  { id: 'class_notice', name: '우리반 공지 · 알림장', category: 'class', catLabel: '학급·수업', icon: 'megaphone', defaultCol: 'center', desc: '학급 전달사항과 제출 기한 메모를 작성·체크하는 알림 보드입니다.' },
+  { id: 'class_duty', name: '우리반 주번 · 당번 안내', category: 'class', catLabel: '학급·수업', icon: 'users', defaultCol: 'left', desc: '이번 주 주번, 칠판·환기, 청소 구역 담당을 게시하고 편집합니다.' },
+  { id: 'study_timer', name: '수업 · 자습 타이머', category: 'class', catLabel: '학급·수업', icon: 'timer', defaultCol: 'right', desc: '모둠 활동·발표·야간자율학습용 카운트다운 및 종료 차임벨 타이머입니다.' },
+  { id: 'random_picker', name: '랜덤 번호 추첨기', category: 'class', catLabel: '학급·수업', icon: 'shuffle', defaultCol: 'right', desc: '반 번호 범위에서 중복 제외 옵션으로 발표자·당번을 공정하게 뽑습니다.' },
+
+  // 급식 · 기상 확장 위젯 (2종)
+  { id: 'tomorrow_meal', name: '다음 급식 미리보기', category: 'life', catLabel: '급식·기상', icon: 'sparkles', defaultCol: 'center', desc: '내일(주말엔 다음 등교일) 중식·석식 메뉴를 미리 확인합니다.' },
+  { id: 'air_quality', name: '미세먼지 · 야외 체육 안내', category: 'life', catLabel: '급식·기상', icon: 'wind', defaultCol: 'right', desc: '금호고 실시간 미세먼지(PM10/PM2.5)·자외선과 야외 체육 적합도를 안내합니다.' },
+
+  // 일정 · 학습 동기부여 위젯 (2종)
+  { id: 'daily_word_quote', name: '오늘의 영단어 · 명언', category: 'study', catLabel: '일정·학습', icon: 'book-marked', defaultCol: 'center', desc: '매일 자동 갱신되는 수능 필수 영단어 2개와 학습 응원 명언입니다.' },
+  { id: 'custom_links', name: '나만의 바로가기', category: 'study', catLabel: '일정·학습', icon: 'compass', defaultCol: 'right', desc: '리로스쿨, EBSi 등 원하는 학습 사이트 링크를 직접 추가·편집합니다.' }
+];
+
+const WIDGET_SLOT_DEFS = [
+  { slotId: 'L1', col: 'left',   label: '좌측 상단', sizeHint: '상단 바' },
+  { slotId: 'L2', col: 'left',   label: '좌측 메인', sizeHint: '대형 칸' },
+  { slotId: 'C1', col: 'center', label: '중앙 상단', sizeHint: '상단 바' },
+  { slotId: 'C2', col: 'center', label: '중앙 메인', sizeHint: '대형 칸' },
+  { slotId: 'R1', col: 'right',  label: '우측 상단', sizeHint: '중형 칸' },
+  { slotId: 'R2', col: 'right',  label: '우측 중단', sizeHint: '중형 칸' },
+  { slotId: 'R3', col: 'right',  label: '우측 하단', sizeHint: '중형 칸' }
+];
+
+const COMPACT_BAR_WIDGET_IDS = new Set(['live_period', 'live_clock']);
+const MAJOR_BOARD_WIDGET_IDS = new Set(['today_timetable', 'today_meal']);
+
+const WIDGET_LAYOUT_PRESETS = {
+  default: {
+    L1: 'live_period',
+    L2: 'today_timetable',
+    C1: 'live_clock',
+    C2: 'today_meal',
+    R1: 'primary_dday',
+    R2: 'hourly_weather',
+    R3: 'upcoming_schedule'
+  },
+  classroom: {
+    L1: 'live_period',
+    L2: 'today_timetable',
+    C1: 'live_clock',
+    C2: 'class_notice',
+    R1: 'class_duty',
+    R2: 'study_timer',
+    R3: 'random_picker'
+  },
+  study: {
+    L1: 'live_period',
+    L2: 'today_timetable',
+    C1: 'live_clock',
+    C2: 'tasks_todo',
+    R1: 'primary_dday',
+    R2: 'daily_word_quote',
+    R3: 'today_meal'
+  }
+};
+
+let currentWidgetSlots = null;
+let selectedEditorSlotId = 'L1';
+let recentSwappedSlots = [];
+
+function escapeWidgetHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function cloneLayoutPreset(presetName = 'default') {
+  const src = WIDGET_LAYOUT_PRESETS[presetName] || WIDGET_LAYOUT_PRESETS.default;
+  return { ...src };
+}
+
+function normalizeWidgetSlots(raw) {
+  if (!raw || typeof raw !== 'object') return cloneLayoutPreset('default');
+  const validIds = new Set(DASHBOARD_WIDGET_CATALOG.map(w => w.id));
+  const seen = new Set();
+  const normalized = {};
+
+  // 구버전(left/center/right 배열) 데이터 마이그레이션 지원
+  if (Array.isArray(raw.left) || Array.isArray(raw.center) || Array.isArray(raw.right)) {
+    const l = raw.left || [];
+    const c = raw.center || [];
+    const r = raw.right || [];
+    const mapped = {
+      L1: l[0] || null,
+      L2: l[1] || null,
+      C1: c[0] || null,
+      C2: c[1] || null,
+      R1: r[0] || null,
+      R2: r[1] || null,
+      R3: r[2] || null
+    };
+    return normalizeWidgetSlots(mapped);
+  }
+
+  let activeCount = 0;
+  WIDGET_SLOT_DEFS.forEach(({ slotId }) => {
+    const wid = raw[slotId];
+    if (wid && validIds.has(wid) && !seen.has(wid)) {
+      normalized[slotId] = wid;
+      seen.add(wid);
+      activeCount++;
+    } else {
+      normalized[slotId] = null;
+    }
+  });
+
+  return activeCount > 0 ? normalized : cloneLayoutPreset('default');
+}
+
+function loadWidgetLayoutFromStorage() {
+  try {
+    const saved = localStorage.getItem(WIDGET_LAYOUT_STORAGE_KEY);
+    if (saved) {
+      currentWidgetSlots = normalizeWidgetSlots(JSON.parse(saved));
+      return;
+    }
+  } catch (e) {}
+  currentWidgetSlots = cloneLayoutPreset('default');
+}
+
+function saveWidgetLayoutToStorage() {
+  try {
+    localStorage.setItem(WIDGET_LAYOUT_STORAGE_KEY, JSON.stringify(currentWidgetSlots));
+  } catch (e) {}
+}
+
+function findSlotOfWidget(widgetId) {
+  if (!currentWidgetSlots) return null;
+  for (const def of WIDGET_SLOT_DEFS) {
+    if (currentWidgetSlots[def.slotId] === widgetId) return def;
+  }
+  return null;
+}
+
+function getActiveWidgetCount() {
+  if (!currentWidgetSlots) return 0;
+  return WIDGET_SLOT_DEFS.reduce((acc, d) => acc + (currentWidgetSlots[d.slotId] ? 1 : 0), 0);
+}
+
+const SLOT_SIZE_CLASSES = ['slot-size-bar', 'slot-size-fill', 'slot-size-major', 'slot-size-minor', 'slot-size-r-top', 'slot-size-r-mid', 'slot-size-r-bot', 'widget-compact-slot'];
+
+function applyDashboardWidgetLayout() {
+  if (!currentWidgetSlots) loadWidgetLayoutFromStorage();
+  const boardEl = document.getElementById('home-board');
+  const colEls = {
+    left: document.getElementById('home-col-left'),
+    center: document.getElementById('home-col-center'),
+    right: document.getElementById('home-col-right')
+  };
+  const parkingEl = document.getElementById('home-widget-parking');
+  if (!boardEl || !colEls.left || !colEls.center || !colEls.right || !parkingEl) return;
+
+  const widgetNodeMap = {};
+  document.querySelectorAll('.dashboard-widget-card[data-widget-id]').forEach(el => {
+    el.classList.remove(...SLOT_SIZE_CLASSES);
+    widgetNodeMap[el.dataset.widgetId] = el;
+  });
+
+  const activeSet = new Set();
+  const colGroups = {
+    left: ['L1', 'L2'].map(s => currentWidgetSlots[s]).filter(Boolean),
+    center: ['C1', 'C2'].map(s => currentWidgetSlots[s]).filter(Boolean),
+    right: ['R1', 'R2', 'R3'].map(s => currentWidgetSlots[s]).filter(Boolean)
+  };
+
+  let nonEmptyCols = 0;
+
+  for (const col of ['left', 'center', 'right']) {
+    const colEl = colEls[col];
+    const ids = colGroups[col];
+    const isEmpty = ids.length === 0;
+    colEl.classList.toggle('hidden', isEmpty);
+    if (!isEmpty) nonEmptyCols++;
+
+    ids.forEach((id, idx) => {
+      const node = widgetNodeMap[id];
+      if (!node) return;
+      colEl.appendChild(node);
+      activeSet.add(id);
+
+      // 공간이 남으면 자동 확대 / 2~3개 조합일 때 한 화면에 안정적으로 꽉 차게 비율 배분
+      let sizeCls = 'slot-size-fill';
+      if (ids.length === 1) {
+        sizeCls = 'slot-size-fill';
+      } else if (ids.length === 2) {
+        const otherId = ids[idx === 0 ? 1 : 0];
+        if (COMPACT_BAR_WIDGET_IDS.has(id) && !COMPACT_BAR_WIDGET_IDS.has(otherId)) {
+          sizeCls = 'slot-size-bar';
+        } else if (COMPACT_BAR_WIDGET_IDS.has(otherId) && !COMPACT_BAR_WIDGET_IDS.has(id)) {
+          sizeCls = 'slot-size-fill';
+        } else if (MAJOR_BOARD_WIDGET_IDS.has(id) && !MAJOR_BOARD_WIDGET_IDS.has(otherId)) {
+          sizeCls = 'slot-size-major';
+        } else if (MAJOR_BOARD_WIDGET_IDS.has(otherId) && !MAJOR_BOARD_WIDGET_IDS.has(id)) {
+          sizeCls = 'slot-size-minor';
+        } else {
+          sizeCls = 'slot-size-fill';
+        }
+      } else {
+        // 3개 (우측 열 3칸): 상단/중단/하단 균형 배분
+        if (COMPACT_BAR_WIDGET_IDS.has(id)) {
+          sizeCls = 'slot-size-bar';
+        } else if (idx === 0) {
+          sizeCls = 'slot-size-r-top';
+        } else if (idx === 1) {
+          sizeCls = 'slot-size-r-mid';
+        } else {
+          sizeCls = 'slot-size-r-bot';
+        }
+      }
+      node.classList.add(sizeCls);
+
+      // 대형 위젯(오늘의 급식·오늘 시간표)이 작은 칸(우측 3단/상단 바 등)에 배치되면 자동으로 간소화 UI 활성화
+      if (MAJOR_BOARD_WIDGET_IDS.has(id) && sizeCls !== 'slot-size-fill' && sizeCls !== 'slot-size-major') {
+        node.classList.add('widget-compact-slot');
+      }
+    });
+  }
+
+  Object.entries(widgetNodeMap).forEach(([id, node]) => {
+    if (!activeSet.has(id)) {
+      parkingEl.appendChild(node);
+    }
+  });
+
+  boardEl.classList.remove('active-cols-1', 'active-cols-2', 'active-cols-3');
+  boardEl.classList.add(`active-cols-${Math.max(1, nonEmptyCols)}`);
+
+  const countBadge = document.getElementById('settings-active-widget-count');
+  if (countBadge) countBadge.textContent = String(activeSet.size);
+
+  if (activeSet.has('tasks_todo')) renderTasksTodoWidget();
+  if (activeSet.has('class_notice')) renderClassNoticeWidget();
+  if (activeSet.has('tomorrow_meal')) renderNextMealWidget();
+  if (activeSet.has('air_quality')) renderAirQualityWidget();
+  if (activeSet.has('class_duty')) renderClassDutyWidget();
+  if (activeSet.has('daily_word_quote')) renderDailyWordQuoteWidget();
+  if (activeSet.has('custom_links')) renderCustomLinksWidget();
+
+  if (window.lucide) {
+    lucide.createIcons();
+  }
+}
+
+// 설정 모달 내 탭 전환 (학급 기본 설정 <-> 대시보드 위젯 배치)
+function switchSettingsModalTab(tabName) {
+  const modalCard = document.getElementById('modal-settings-card');
+  const tabClassBtn = document.getElementById('btn-settings-tab-class');
+  const tabWidgetsBtn = document.getElementById('btn-settings-tab-widgets');
+  const panelClass = document.getElementById('settings-panel-class');
+  const panelWidgets = document.getElementById('settings-panel-widgets');
+  const saveClassBtn = document.getElementById('btn-save-settings');
+  const doneWidgetsBtn = document.getElementById('btn-done-widget-settings');
+
+  const isWidgets = tabName === 'widgets';
+
+  if (modalCard) {
+    modalCard.classList.toggle('max-w-md', !isWidgets);
+    modalCard.classList.toggle('max-w-4xl', isWidgets);
+  }
+  if (panelClass) panelClass.classList.toggle('hidden', isWidgets);
+  if (panelWidgets) panelWidgets.classList.toggle('hidden', !isWidgets);
+  if (saveClassBtn) saveClassBtn.classList.toggle('hidden', isWidgets);
+  if (doneWidgetsBtn) doneWidgetsBtn.classList.toggle('hidden', !isWidgets);
+
+  const activeCls = ['bg-white', 'dark:bg-slate-800', 'text-brand-700', 'dark:text-brand-300', 'shadow-xs', 'font-extrabold'];
+  const inactiveCls = ['text-slate-600', 'dark:text-slate-300', 'font-bold'];
+
+  if (tabClassBtn && tabWidgetsBtn) {
+    if (isWidgets) {
+      tabWidgetsBtn.classList.add(...activeCls);
+      tabWidgetsBtn.classList.remove(...inactiveCls);
+      tabClassBtn.classList.remove(...activeCls);
+      tabClassBtn.classList.add(...inactiveCls);
+      renderWidgetEditorUI();
+    } else {
+      tabClassBtn.classList.add(...activeCls);
+      tabClassBtn.classList.remove(...inactiveCls);
+      tabWidgetsBtn.classList.remove(...activeCls);
+      tabWidgetsBtn.classList.add(...inactiveCls);
+    }
+  }
+}
+
+function assignWidgetToSelectedSlot(widgetId) {
+  if (!currentWidgetSlots) loadWidgetLayoutFromStorage();
+  const targetSlot = selectedEditorSlotId || 'L1';
+  const existingDef = findSlotOfWidget(widgetId);
+  const currentInTarget = currentWidgetSlots[targetSlot];
+
+  if (existingDef && existingDef.slotId === targetSlot) return;
+
+  if (existingDef) {
+    // 이미 전광판에 있는 위젯이면 서로 자리 교체 (Swap)
+    currentWidgetSlots[existingDef.slotId] = currentInTarget || null;
+    currentWidgetSlots[targetSlot] = widgetId;
+    recentSwappedSlots = [targetSlot, existingDef.slotId];
+    const wMeta = DASHBOARD_WIDGET_CATALOG.find(w => w.id === widgetId);
+    const tDef = WIDGET_SLOT_DEFS.find(d => d.slotId === targetSlot);
+    showToast(`↔ '${wMeta ? wMeta.name : widgetId}' 위치를 [${tDef ? tDef.label : targetSlot}] 칸과 서로 교체했습니다.`);
+  } else {
+    currentWidgetSlots[targetSlot] = widgetId;
+    recentSwappedSlots = [targetSlot];
+  }
+
+  saveWidgetLayoutToStorage();
+  applyDashboardWidgetLayout();
+  renderWidgetEditorUI();
+}
+
+function swapTwoEditorSlots(slotA, slotB) {
+  if (!currentWidgetSlots || slotA === slotB) return;
+  const tmp = currentWidgetSlots[slotA];
+  currentWidgetSlots[slotA] = currentWidgetSlots[slotB];
+  currentWidgetSlots[slotB] = tmp;
+  recentSwappedSlots = [slotA, slotB];
+  selectedEditorSlotId = slotB;
+  saveWidgetLayoutToStorage();
+  applyDashboardWidgetLayout();
+  renderWidgetEditorUI();
+  const defA = WIDGET_SLOT_DEFS.find(d => d.slotId === slotA);
+  const defB = WIDGET_SLOT_DEFS.find(d => d.slotId === slotB);
+  showToast(`↔ [${defA?.label}] ↔ [${defB?.label}] 자리를 교체했습니다.`);
+}
+
+function clearSelectedEditorSlot() {
+  if (!currentWidgetSlots) loadWidgetLayoutFromStorage();
+  const targetSlot = selectedEditorSlotId || 'L1';
+  if (!currentWidgetSlots[targetSlot]) return;
+  if (getActiveWidgetCount() <= 1) {
+    showToast('최소 1개 이상의 위젯은 전광판에 표시되어야 합니다.');
+    return;
+  }
+  currentWidgetSlots[targetSlot] = null;
+  recentSwappedSlots = [targetSlot];
+  saveWidgetLayoutToStorage();
+  applyDashboardWidgetLayout();
+  renderWidgetEditorUI();
+  showToast('선택한 칸을 비웠습니다. 남은 위젯이 빈 공간을 자동으로 채웁니다.');
+}
+
+function renderWidgetEditorUI() {
+  if (!currentWidgetSlots) loadWidgetLayoutFromStorage();
+  const metaMap = Object.fromEntries(DASHBOARD_WIDGET_CATALOG.map(w => [w.id, w]));
+  const selectedDef = WIDGET_SLOT_DEFS.find(d => d.slotId === selectedEditorSlotId) || WIDGET_SLOT_DEFS[0];
+
+  const hintEl = document.getElementById('widget-swap-status-hint');
+  const targetTitleEl = document.getElementById('widget-picker-target-title');
+  const emptyBtn = document.getElementById('btn-empty-selected-slot');
+  const curSelectedWid = currentWidgetSlots[selectedDef.slotId];
+  const curSelectedMeta = curSelectedWid ? metaMap[curSelectedWid] : null;
+
+  if (hintEl) {
+    hintEl.textContent = `선택 중: [${selectedDef.label}] ${curSelectedMeta ? `(${curSelectedMeta.name})` : '(비어 있음)'}`;
+  }
+  if (targetTitleEl) {
+    targetTitleEl.textContent = `[${selectedDef.label}] 칸에 넣을 위젯 선택`;
+  }
+  if (emptyBtn) {
+    emptyBtn.disabled = !curSelectedWid;
+    emptyBtn.classList.toggle('opacity-40', !curSelectedWid);
+  }
+
+  // 1) 간소화된 학급 전광판 3열 · 7칸 미니 미리보기 렌더링
+  const miniBoard = document.getElementById('widget-mini-board');
+  if (miniBoard) {
+    const renderSlotBox = (slotId, heightCls) => {
+      const def = WIDGET_SLOT_DEFS.find(d => d.slotId === slotId);
+      const wid = currentWidgetSlots[slotId];
+      const w = wid ? metaMap[wid] : null;
+      const isSelected = slotId === selectedEditorSlotId;
+      const isFlashed = recentSwappedSlots.includes(slotId);
+
+      return `
+        <div data-mini-slot="${slotId}" class="mini-slot-card ${heightCls} rounded-xl p-2.5 border-2 cursor-pointer flex flex-col justify-between gap-1.5 relative ${
+          isSelected
+            ? 'is-selected'
+            : w
+              ? 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-brand-400'
+              : 'bg-slate-50/70 dark:bg-slate-800/40 border-dashed border-slate-300 dark:border-slate-600 hover:border-brand-400'
+        } ${isFlashed ? 'swap-flash' : ''}">
+          <div class="flex items-center justify-between gap-1">
+            <span class="text-[10px] font-extrabold ${isSelected ? 'text-brand-700 dark:text-brand-300' : 'text-slate-400 dark:text-slate-500'}">${def.label}</span>
+            ${isSelected
+              ? '<span class="text-[9px] font-black px-1.5 py-0.2 rounded-full bg-brand-600 text-white">선택됨</span>'
+              : `<button type="button" data-quick-swap="${slotId}" class="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md bg-brand-50 hover:bg-brand-600 text-brand-700 hover:text-white dark:bg-brand-900/50 dark:text-brand-300 dark:hover:bg-brand-600 dark:hover:text-white transition cursor-pointer" title="[${selectedDef.label}] 칸과 위치 바로 교체">↔ 교체</button>`
+            }
+          </div>
+          ${w ? `
+            <div class="flex items-center gap-2 min-w-0 my-auto">
+              <div class="w-7 h-7 rounded-lg ${isSelected ? 'bg-brand-600 text-white' : 'bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400'} flex items-center justify-center shrink-0">
+                <i data-lucide="${w.icon}" class="w-3.5 h-3.5"></i>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeWidgetHtml(w.name)}</div>
+              </div>
+            </div>
+          ` : `
+            <div class="my-auto text-center text-[11px] font-bold text-slate-400 dark:text-slate-500">
+              비어 있음 · 자동 확대
+            </div>
+          `}
+        </div>
+      `;
+    };
+
+    miniBoard.innerHTML = `
+      <div class="flex flex-col gap-2">
+        ${renderSlotBox('L1', 'min-h-[62px]')}
+        ${renderSlotBox('L2', 'min-h-[126px] flex-1')}
+      </div>
+      <div class="flex flex-col gap-2">
+        ${renderSlotBox('C1', 'min-h-[62px]')}
+        ${renderSlotBox('C2', 'min-h-[126px] flex-1')}
+      </div>
+      <div class="flex flex-col gap-2">
+        ${renderSlotBox('R1', 'min-h-[60px] flex-1')}
+        ${renderSlotBox('R2', 'min-h-[60px] flex-1')}
+        ${renderSlotBox('R3', 'min-h-[60px] flex-1')}
+      </div>
+    `;
+  }
+
+  // 2) 단순 1-클릭 위젯 선택 그리드 렌더링
+  const pickerGrid = document.getElementById('widget-simple-picker-grid');
+  if (pickerGrid) {
+    pickerGrid.innerHTML = DASHBOARD_WIDGET_CATALOG.map(w => {
+      const placedDef = findSlotOfWidget(w.id);
+      const isInSelected = placedDef && placedDef.slotId === selectedEditorSlotId;
+      const isElsewhere = placedDef && placedDef.slotId !== selectedEditorSlotId;
+
+      return `
+        <button type="button" data-pick-widget="${w.id}" class="text-left rounded-xl p-2.5 border transition cursor-pointer flex flex-col justify-between gap-1 ${
+          isInSelected
+            ? 'bg-brand-600 text-white border-brand-600 shadow-xs ring-2 ring-brand-400/50'
+            : isElsewhere
+              ? 'bg-emerald-50 dark:bg-emerald-950/55 border-emerald-400 dark:border-emerald-500/80 hover:border-emerald-500 dark:hover:border-emerald-400 shadow-2xs'
+              : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-brand-500 hover:bg-brand-50/30 dark:hover:bg-slate-700/60'
+        }">
+          <div class="flex items-center justify-between gap-1.5 w-full">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <i data-lucide="${w.icon}" class="w-3.5 h-3.5 shrink-0 ${
+                isInSelected
+                  ? 'text-white'
+                  : isElsewhere
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-slate-400 dark:text-slate-400'
+              }"></i>
+              <span class="text-xs font-extrabold truncate ${
+                isInSelected
+                  ? 'text-white'
+                  : isElsewhere
+                    ? 'text-emerald-950 dark:text-emerald-100'
+                    : 'text-slate-900 dark:text-white'
+              }">${escapeWidgetHtml(w.name)}</span>
+            </div>
+            ${isInSelected
+              ? '<span class="text-[9px] font-black px-1.5 py-0.2 rounded-full bg-white/25 text-white shrink-0">현재 칸</span>'
+              : isElsewhere
+                ? `<span class="text-[9px] font-black px-1.5 py-0.2 rounded-full bg-emerald-600 text-white shrink-0">표시중 · ${placedDef.label}</span>`
+                : ''
+            }
+          </div>
+          <p class="text-[10px] leading-snug line-clamp-2 ${
+            isInSelected
+              ? 'text-brand-100'
+              : isElsewhere
+                ? 'text-emerald-800/80 dark:text-emerald-200/80'
+                : 'text-slate-500 dark:text-slate-400'
+          }">${escapeWidgetHtml(w.desc)}</p>
+        </button>
+      `;
+    }).join('');
+  }
+
+  recentSwappedSlots = [];
+  if (window.lucide) {
+    lucide.createIcons();
+  }
+}
+
+// ========================================================
+// 신규 위젯 10종 개별 렌더링 및 인터랙션 구현
+// ========================================================
+
+// [위젯 8] 수행평가 · 과제 모아보기 (시간표 연동)
+function renderTasksTodoWidget() {
+  const listEl = document.getElementById('widget-tasks-list');
+  const badgeEl = document.getElementById('widget-tasks-count-badge');
+  const subEl = document.getElementById('widget-tasks-subtitle');
+  if (!listEl) return;
+
+  const grade = state.selectedGrade || 1;
+  const classNm = state.selectedClass || 1;
+  if (subEl) subEl.textContent = `${grade}학년 ${classNm}반 · 이번 주 & 다음 주 일정`;
+
+  const todayMonday = getMondayOfWeek(new Date());
+  const nextMonday = new Date(todayMonday);
+  nextMonday.setDate(nextMonday.getDate() + 7);
+  const weekTargets = [
+    { mondayYmd: formatDateYYYYMMDD(todayMonday), weekLabel: '이번 주', baseDate: todayMonday },
+    { mondayYmd: formatDateYYYYMMDD(nextMonday), weekLabel: '다음 주', baseDate: nextMonday }
+  ];
+  const dayNames = ['월', '화', '수', '목', '금'];
+  const todayYmd = formatDateYYYYMMDD(new Date());
+
+  const collected = [];
+  const metaAll = state.customTimetableMeta || {};
+
+  weekTargets.forEach(({ mondayYmd, weekLabel, baseDate }) => {
+    for (let dIdx = 1; dIdx <= 5; dIdx++) {
+      const slotDate = new Date(baseDate);
+      slotDate.setDate(baseDate.getDate() + (dIdx - 1));
+      const slotYmd = formatDateYYYYMMDD(slotDate);
+      for (let perio = 1; perio <= 7; perio++) {
+        const slotKey = `g${grade}_c${classNm}_d${dIdx}_p${perio}`;
+        const slotMeta = metaAll[slotKey];
+        if (!slotMeta) continue;
+        const schedules = getSlotSchedulesForWeek(slotMeta, mondayYmd);
+        if (!schedules || !schedules.length) continue;
+        const effSlot = getEffectiveSlotOverride(slotMeta, mondayYmd);
+        const subject = effSlot.customSubject || getSupplementalSubject(grade, classNm, dIdx - 1, perio);
+        schedules.forEach(sc => {
+          collected.push({
+            slotKey,
+            mondayYmd,
+            weekLabel,
+            slotYmd,
+            isToday: slotYmd === todayYmd,
+            isPast: slotYmd < todayYmd,
+            dIdx,
+            dayName: dayNames[dIdx - 1],
+            perio,
+            subject,
+            tag: sc.tag || '수행',
+            text: sc.text || ''
+          });
+        });
+      }
+    }
+  });
+
+  // 오늘 이후 일정 우선, 그 다음 날짜/교시 순 정렬
+  collected.sort((a, b) => {
+    if (a.isPast !== b.isPast) return a.isPast ? 1 : -1;
+    if (a.slotYmd !== b.slotYmd) return a.slotYmd.localeCompare(b.slotYmd);
+    return a.perio - b.perio;
+  });
+
+  if (badgeEl) badgeEl.textContent = `${collected.length}건`;
+
+  if (collected.length === 0) {
+    listEl.innerHTML = `
+      <div class="h-full min-h-[120px] flex flex-col items-center justify-center text-center p-4 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-dashed border-slate-200 dark:border-slate-700">
+        <p class="text-xs font-bold text-slate-500 dark:text-slate-400">등록된 수행평가·과제가 없습니다</p>
+        <p class="text-[11px] text-slate-400 dark:text-slate-500 mt-1">시간표의 각 교시를 클릭해 수행평가·준비물·숙제를 추가하면 자동으로 여기에 모입니다.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const tagStyleMap = {
+    '수행': 'bg-rose-600 text-white',
+    '준비물': 'bg-amber-500 text-white',
+    '숙제': 'bg-emerald-600 text-white',
+    '기타': 'bg-violet-600 text-white'
+  };
+
+  listEl.innerHTML = collected.map(item => `
+    <div class="task-todo-jump-item p-2.5 rounded-xl border transition cursor-pointer flex items-center justify-between gap-2 ${
+      item.isToday
+        ? 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800'
+        : item.isPast
+          ? 'bg-slate-50/60 dark:bg-slate-900/30 border-slate-200/60 dark:border-slate-700/50 opacity-60'
+          : 'bg-slate-50 dark:bg-slate-900/50 border-slate-200/80 dark:border-slate-700 hover:border-brand-400'
+    }"
+    data-slot-key="${item.slotKey}"
+    data-grade="${grade}"
+    data-class="${classNm}"
+    data-day-index="${item.dIdx}"
+    data-day-name="${item.dayName}"
+    data-perio="${item.perio}"
+    data-subject="${escapeWidgetHtml(item.subject)}"
+    data-week-monday="${item.mondayYmd}">
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center gap-1.5">
+          <span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded ${tagStyleMap[item.tag] || 'bg-rose-600 text-white'} shrink-0">${escapeWidgetHtml(item.tag)}</span>
+          <span class="text-xs font-extrabold text-slate-800 dark:text-slate-100 truncate">${escapeWidgetHtml(item.text)}</span>
+        </div>
+        <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+          ${item.isToday ? '<span class="text-rose-600 dark:text-rose-400 font-extrabold">오늘</span> · ' : `${item.weekLabel} `}${item.dayName}요일 ${item.perio}교시 · ${escapeWidgetHtml(item.subject)}
+        </div>
+      </div>
+      <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i>
+    </div>
+  `).join('');
+}
+
+// [위젯 9] 우리반 공지 · 알림장
+function loadClassNoticesMap() {
+  try {
+    return JSON.parse(localStorage.getItem(CLASS_NOTICES_STORAGE_KEY) || '{}') || {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveClassNoticesMap(map) {
+  try {
+    localStorage.setItem(CLASS_NOTICES_STORAGE_KEY, JSON.stringify(map));
+  } catch (e) {}
+}
+
+function renderClassNoticeWidget() {
+  const listEl = document.getElementById('widget-class-notice-list');
+  const labelEl = document.getElementById('widget-notice-class-label');
+  if (!listEl) return;
+
+  const g = state.selectedGrade || 1;
+  const c = state.selectedClass || 1;
+  const key = `${g}_${c}`;
+  if (labelEl) labelEl.textContent = `${g}학년 ${c}반 공지 · 전달사항`;
+
+  const allMap = loadClassNoticesMap();
+  const items = Array.isArray(allMap[key]) ? allMap[key] : [];
+
+  if (items.length === 0) {
+    listEl.innerHTML = `
+      <div class="h-full min-h-[96px] flex flex-col items-center justify-center text-center p-3 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-dashed border-slate-200 dark:border-slate-700">
+        <p class="text-xs font-bold text-slate-500 dark:text-slate-400">등록된 우리반 공지가 없습니다</p>
+        <p class="text-[11px] text-slate-400 mt-0.5">위 입력창에 전달사항이나 제출물을 적어보세요.</p>
+      </div>
+    `;
+    return;
+  }
+
+  // 고정(pinned) 우선 정렬
+  const sorted = items.map((it, idx) => ({ ...it, idx })).sort((a, b) => {
+    if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+    if (!!a.done !== !!b.done) return a.done ? 1 : -1;
+    return b.idx - a.idx;
+  });
+
+  listEl.innerHTML = sorted.map(item => `
+    <div class="flex items-center justify-between gap-2 p-2 rounded-xl border transition ${
+      item.pinned
+        ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-200 dark:border-amber-800/70'
+        : 'bg-slate-50 dark:bg-slate-900/50 border-slate-200/70 dark:border-slate-700/70'
+    }">
+      <button type="button" data-notice-toggle="${item.idx}" class="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer">
+        <span class="w-4 h-4 rounded-md border flex items-center justify-center text-[10px] shrink-0 ${
+          item.done
+            ? 'bg-brand-600 border-brand-600 text-white'
+            : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'
+        }">${item.done ? '✓' : ''}</span>
+        <span class="text-xs font-bold truncate ${item.done ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-100'}">${escapeWidgetHtml(item.text)}</span>
+      </button>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" data-notice-pin="${item.idx}" class="px-1.5 py-0.5 rounded text-[10px] font-extrabold ${item.pinned ? 'bg-amber-500 text-white' : 'text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'} cursor-pointer" title="상단 고정">📌</button>
+        <button type="button" data-notice-del="${item.idx}" class="px-1.5 py-0.5 rounded text-[10px] font-black text-slate-400 hover:text-rose-500 cursor-pointer" title="삭제">✕</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+// [위젯 10] 다음 급식 미리보기 (내일 / 주말이면 차주 월요일 자동 탐색 + 날짜 이동)
+let nextMealOffsetDays = null;
+
+function getDefaultNextSchoolDayOffset() {
+  const now = new Date();
+  const day = now.getDay(); // 금(5)->+3(월), 토(6)->+2(월), 그 외->+1(내일)
+  if (day === 5) return 3;
+  if (day === 6) return 2;
+  return 1;
+}
+
+async function renderNextMealWidget() {
+  const labelEl = document.getElementById('widget-next-meal-date-label');
+  const lunchList = document.getElementById('widget-next-lunch-list');
+  const dinnerList = document.getElementById('widget-next-dinner-list');
+  const lunchKcal = document.getElementById('widget-next-lunch-kcal');
+  const dinnerKcal = document.getElementById('widget-next-dinner-kcal');
+  if (!lunchList || !dinnerList) return;
+
+  if (nextMealOffsetDays === null) {
+    nextMealOffsetDays = getDefaultNextSchoolDayOffset();
+  }
+
+  const target = new Date();
+  target.setDate(target.getDate() + nextMealOffsetDays);
+  const ymd = formatDateYYYYMMDD(target);
+  const relTag = nextMealOffsetDays === 1 ? '내일' : nextMealOffsetDays === 2 ? '모레' : nextMealOffsetDays === 0 ? '오늘' : `${nextMealOffsetDays > 0 ? '+' : ''}${nextMealOffsetDays}일`;
+  if (labelEl) labelEl.textContent = `${formatDateKorean(target)} · ${relTag}`;
+
+  lunchList.innerHTML = '<li class="text-slate-400 animate-pulse text-[11px]">로딩 중...</li>';
+  dinnerList.innerHTML = '<li class="text-slate-400 animate-pulse text-[11px]">로딩 중...</li>';
+
+  const data = await fetchMeal(ymd);
+  const renderCol = (mealObj, listNode, kcalNode, emptyMsg) => {
+    if (!mealObj) {
+      kcalNode.textContent = '-';
+      listNode.innerHTML = `<li class="text-slate-400 font-medium text-[11px] py-3 text-center">${emptyMsg}</li>`;
+      return;
+    }
+    kcalNode.textContent = mealObj.CAL_INFO || '';
+    const dishes = parseMenuString(mealObj.DDISH_NM).slice(0, 7);
+    listNode.innerHTML = dishes.map(d => `<li class="truncate">• ${escapeWidgetHtml(d.cleanName)}</li>`).join('');
+  };
+
+  renderCol(data.lunch, lunchList, lunchKcal, '중식 없음');
+  renderCol(data.dinner, dinnerList, dinnerKcal, '석식 없음');
+}
+
+// [위젯 11] 미세먼지 · 대기질 & 야외 체육 안내 (Open-Meteo Air Quality API)
+let airQualityCache = { ts: 0, data: null };
+
+async function renderAirQualityWidget(force = false) {
+  const pm10El = document.getElementById('widget-aq-pm10');
+  const pm10GradeEl = document.getElementById('widget-aq-pm10-grade');
+  const pm25El = document.getElementById('widget-aq-pm25');
+  const pm25GradeEl = document.getElementById('widget-aq-pm25-grade');
+  const uvEl = document.getElementById('widget-aq-uv');
+  const uvGradeEl = document.getElementById('widget-aq-uv-grade');
+  const badgeEl = document.getElementById('widget-aq-summary-badge');
+  const tipEl = document.getElementById('widget-aq-tip');
+  if (!pm10El) return;
+
+  const nowTs = Date.now();
+  if (!force && airQualityCache.data && (nowTs - airQualityCache.ts < 15 * 60 * 1000)) {
+    applyAirQualityUI(airQualityCache.data);
+    return;
+  }
+
+  try {
+    const url = 'https://air-quality-api.open-meteo.com/v1/air-quality?latitude=35.1844&longitude=126.8828&current=pm10,pm2_5,uv_index&timezone=Asia%2FSeoul';
+    const res = await fetchWithTimeout(url, 4500);
+    if (!res.ok) throw new Error('AQ HTTP error');
+    const json = await res.json();
+    const cur = json.current || {};
+    const aqData = {
+      pm10: Math.round(cur.pm10 ?? 28),
+      pm25: Math.round(cur.pm2_5 ?? 14),
+      uv: Math.round((cur.uv_index ?? 2) * 10) / 10
+    };
+    airQualityCache = { ts: nowTs, data: aqData };
+    applyAirQualityUI(aqData);
+  } catch (e) {
+    applyAirQualityUI(airQualityCache.data || { pm10: 26, pm25: 13, uv: 2.0, isFallback: true });
+  }
+
+  function applyAirQualityUI(d) {
+    const gradePm10 = d.pm10 <= 30 ? ['좋음', 'text-emerald-600 dark:text-emerald-400', 1]
+      : d.pm10 <= 80 ? ['보통', 'text-brand-600 dark:text-brand-400', 2]
+      : d.pm10 <= 150 ? ['나쁨', 'text-amber-600 dark:text-amber-400', 3]
+      : ['매우나쁨', 'text-rose-600 dark:text-rose-400', 4];
+
+    const gradePm25 = d.pm25 <= 15 ? ['좋음', 'text-emerald-600 dark:text-emerald-400', 1]
+      : d.pm25 <= 35 ? ['보통', 'text-brand-600 dark:text-brand-400', 2]
+      : d.pm25 <= 75 ? ['나쁨', 'text-amber-600 dark:text-amber-400', 3]
+      : ['매우나쁨', 'text-rose-600 dark:text-rose-400', 4];
+
+    const gradeUv = d.uv < 3 ? ['낮음', 'text-emerald-600 dark:text-emerald-400']
+      : d.uv < 6 ? ['보통', 'text-brand-600 dark:text-brand-400']
+      : d.uv < 8 ? ['높음', 'text-amber-600 dark:text-amber-400']
+      : ['매우높음', 'text-rose-600 dark:text-rose-400'];
+
+    pm10El.textContent = `${d.pm10}㎍`;
+    pm10GradeEl.textContent = gradePm10[0];
+    pm10GradeEl.className = `text-[10px] font-extrabold ${gradePm10[1]}`;
+
+    pm25El.textContent = `${d.pm25}㎍`;
+    pm25GradeEl.textContent = gradePm25[0];
+    pm25GradeEl.className = `text-[10px] font-extrabold ${gradePm25[1]}`;
+
+    uvEl.textContent = String(d.uv);
+    uvGradeEl.textContent = gradeUv[0];
+    uvGradeEl.className = `text-[10px] font-extrabold ${gradeUv[1]}`;
+
+    const worst = Math.max(gradePm10[2], gradePm25[2]);
+    if (worst <= 1) {
+      badgeEl.textContent = '야외 체육 최적';
+      badgeEl.className = 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0';
+      tipEl.textContent = '🏃 공기가 매우 깨끗합니다! 운동장 체육 및 환기에 아주 좋습니다.';
+    } else if (worst === 2) {
+      badgeEl.textContent = '야외 활동 양호';
+      badgeEl.className = 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 shrink-0';
+      tipEl.textContent = '⚽ 대기질 보통 수준으로 운동장 체육 및 야외 활동이 가능합니다.';
+    } else {
+      badgeEl.textContent = '미세먼지 주의';
+      badgeEl.className = 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 shrink-0';
+      tipEl.textContent = '😷 미세먼지 농도가 높습니다. 창문 환기를 줄이고 실내 활동을 권장합니다.';
+    }
+  }
+}
+
+// [위젯 12] 수업 · 자습 타이머
+const studyTimerState = {
+  totalSec: 25 * 60,
+  remainSec: 25 * 60,
+  running: false,
+  intervalId: null,
+  soundOn: true
+};
+
+function playTimerChime() {
+  if (!studyTimerState.soundOn) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [523.25, 659.25, 783.99].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + idx * 0.18);
+      gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + idx * 0.18 + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.18 + 0.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + idx * 0.18);
+      osc.stop(ctx.currentTime + idx * 0.18 + 0.48);
+    });
+  } catch (e) {}
+}
+
+function updateStudyTimerDisplay() {
+  const disp = document.getElementById('widget-timer-display');
+  const prog = document.getElementById('widget-timer-progress');
+  const toggleBtn = document.getElementById('btn-timer-toggle');
+  if (!disp) return;
+  const mins = Math.floor(studyTimerState.remainSec / 60);
+  const secs = studyTimerState.remainSec % 60;
+  disp.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  if (prog) {
+    const pct = studyTimerState.totalSec > 0 ? Math.max(0, Math.min(100, (studyTimerState.remainSec / studyTimerState.totalSec) * 100)) : 0;
+    prog.style.width = `${pct}%`;
+  }
+  if (toggleBtn) {
+    toggleBtn.textContent = studyTimerState.running ? '일시정지' : '시작';
+  }
+}
+
+// [위젯 13] 랜덤 번호 추첨기
+const randomPickerState = {
+  maxNum: 28,
+  history: [],
+  animating: false
+};
+
+// [위젯 14] 우리반 주번 · 당번 안내
+function loadClassDutyMap() {
+  try {
+    return JSON.parse(localStorage.getItem(CLASS_DUTY_STORAGE_KEY) || '{}') || {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function renderClassDutyWidget() {
+  const viewEl = document.getElementById('widget-duty-view');
+  if (!viewEl) return;
+  const g = state.selectedGrade || 1;
+  const c = state.selectedClass || 1;
+  const key = `${g}_${c}`;
+  const all = loadClassDutyMap();
+  const data = all[key] || { d1: '미지정 (편집 클릭)', d2: '미지정', d3: '교실 기본 구역' };
+
+  const i1 = document.getElementById('input-duty-1');
+  const i2 = document.getElementById('input-duty-2');
+  const i3 = document.getElementById('input-duty-3');
+  if (i1) i1.value = all[key]?.d1 || '';
+  if (i2) i2.value = all[key]?.d2 || '';
+  if (i3) i3.value = all[key]?.d3 || '';
+
+  const rows = [
+    { label: '이번 주 주번', val: data.d1 || '미지정', badge: 'bg-teal-100 dark:bg-teal-900/50 text-teal-700 dark:text-teal-300' },
+    { label: '칠판 · 환기', val: data.d2 || '미지정', badge: 'bg-brand-100 dark:bg-brand-900/50 text-brand-700 dark:text-brand-300' },
+    { label: '청소 · 당번', val: data.d3 || '미지정', badge: 'bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300' }
+  ];
+
+  viewEl.innerHTML = rows.map(r => `
+    <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/60 dark:border-slate-700/60">
+      <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-md ${r.badge} shrink-0">${r.label}</span>
+      <span class="text-xs font-extrabold text-slate-800 dark:text-slate-100 truncate">${escapeWidgetHtml(r.val)}</span>
+    </div>
+  `).join('');
+}
+
+// [위젯 15] 오늘의 수능 영단어 & 응원 명언
+const CSAT_DAILY_WORDS = [
+  { w: 'inevitable', pos: '형', m: '불가피한, 필연적인' },
+  { w: 'perspective', pos: '명', m: '관점, 시각, 원근법' },
+  { w: 'contribute', pos: '동', m: '기여하다, 원인이 되다' },
+  { w: 'substantial', pos: '형', m: '상당한, 실질적인' },
+  { w: 'ambiguous', pos: '형', m: '모호한, 두 가지 뜻으로 해석되는' },
+  { w: 'facilitate', pos: '동', m: '촉진하다, 용이하게 하다' },
+  { w: 'acknowledge', pos: '동', m: '인정하다, 감사를 표하다' },
+  { w: 'predominant', pos: '형', m: '두드러진, 지배적인' },
+  { w: 'sustainable', pos: '형', m: '지속 가능한' },
+  { w: 'coherent', pos: '형', m: '일관성 있는, 논리 정연한' },
+  { w: 'elaborate', pos: '형/동', m: '정교한 / 상세히 설명하다' },
+  { w: 'vulnerability', pos: '명', m: '취약성, 약점' },
+  { w: 'unprecedented', pos: '형', m: '전례 없는' },
+  { w: 'simultaneously', pos: '부', m: '동시에' },
+  { w: 'compelling', pos: '형', m: '설득력 있는, 강렬한' },
+  { w: 'resilience', pos: '명', m: '회복 탄력성, 복원력' },
+  { w: 'intrinsic', pos: '형', m: '본질적인, 내재적인' },
+  { w: 'supplement', pos: '명/동', m: '보충(물) / 보완하다' },
+  { w: 'manifest', pos: '동/형', m: '드러내다 / 명백한' },
+  { w: 'contemplate', pos: '동', m: '심사숙고하다, 응시하다' }
+];
+
+const DAILY_STUDY_QUOTES = [
+  '오늘 걷지 않으면 내일은 뛰어야 한다. 지금 이 교시에 집중하자!',
+  '작은 습관의 반복이 결국 가장 큰 실력의 차이를 만듭니다.',
+  '어제보다 단 한 문제만 더 정확하게 이해하는 하루가 되길!',
+  '포기하고 싶은 순간이 가장 실력이 오르고 있는 순간입니다.',
+  '꿈을 향해 진취(進取)하는 금호인, 오늘의 노력이 내일의 자부심입니다.',
+  '완벽한 계획보다 지금 당장 펼친 교과서 한 페이지가 더 강합니다.',
+  '흔들리지 않고 피는 꽃이 어디 있으랴 — 오늘도 끝까지 화이팅!'
+];
+
+let dailyWordManualOffset = 0;
+
+function renderDailyWordQuoteWidget() {
+  const wordsBox = document.getElementById('widget-daily-words-box');
+  const quoteBox = document.getElementById('widget-daily-quote-box');
+  if (!wordsBox || !quoteBox) return;
+
+  const now = new Date();
+  const daySeed = now.getFullYear() * 372 + (now.getMonth() + 1) * 31 + now.getDate() + dailyWordManualOffset;
+  const w1 = CSAT_DAILY_WORDS[(daySeed * 2) % CSAT_DAILY_WORDS.length];
+  const w2 = CSAT_DAILY_WORDS[(daySeed * 2 + 1) % CSAT_DAILY_WORDS.length];
+  const quote = DAILY_STUDY_QUOTES[daySeed % DAILY_STUDY_QUOTES.length];
+
+  wordsBox.innerHTML = [w1, w2].map(item => `
+    <div class="rounded-xl p-2.5 bg-sky-50/60 dark:bg-sky-950/25 border border-sky-100 dark:border-sky-900/50">
+      <div class="flex items-center justify-between gap-1">
+        <span class="text-sm font-black text-brand-700 dark:text-sky-300 truncate">${item.w}</span>
+        <span class="text-[10px] font-bold px-1.5 py-0.2 rounded bg-white dark:bg-slate-800 text-slate-500 shrink-0">${item.pos}</span>
+      </div>
+      <div class="text-[11px] font-bold text-slate-700 dark:text-slate-200 mt-1 truncate">${item.m}</div>
+    </div>
+  `).join('');
+
+  quoteBox.textContent = `💡 "${quote}"`;
+}
+
+// [위젯 17] 나만의 바로가기
+const DEFAULT_CUSTOM_LINKS = [
+  { name: '리로스쿨', url: 'https://kumho.riroschool.kr/' },
+  { name: 'EBSi', url: 'https://www.ebsi.co.kr/' },
+  { name: '금호고 유튜브', url: 'https://www.youtube.com/@kumhoofficial' },
+  { name: '학교 홈페이지', url: 'https://kumho.jge.hs.kr/' },
+  { name: '독서로 도서관', url: 'https://read365.edunet.net/PureScreen/SchoolSearch?schoolName=%EA%B8%88%ED%98%B8%EA%B3%A0%EB%93%B1%ED%95%99%EA%B5%90&provCode=F10&neisCode=F100000131' },
+  { name: '학교알리미', url: 'http://www.schoolinfo.go.kr/index.jsp?HG_CD=F100000131' }
+];
+
+let isCustomLinksEditMode = false;
+
+function loadCustomLinks() {
+  try {
+    const raw = localStorage.getItem(CUSTOM_LINKS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (e) {}
+  return [...DEFAULT_CUSTOM_LINKS];
+}
+
+function saveCustomLinks(links) {
+  try {
+    localStorage.setItem(CUSTOM_LINKS_STORAGE_KEY, JSON.stringify(links));
+  } catch (e) {}
+}
+
+function renderCustomLinksWidget() {
+  const grid = document.getElementById('widget-custom-links-grid');
+  if (!grid) return;
+  const links = loadCustomLinks();
+  grid.innerHTML = links.map((lk, idx) => `
+    <div class="relative group">
+      <a href="${escapeWidgetHtml(lk.url)}" target="_blank" rel="noopener noreferrer" class="portal-mini-btn w-full py-2 px-2 flex items-center justify-center">
+        <span class="truncate">${escapeWidgetHtml(lk.name)}</span>
+      </a>
+      ${isCustomLinksEditMode ? `
+        <button type="button" data-del-custom-link="${idx}" class="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center shadow cursor-pointer" title="삭제">✕</button>
+      ` : ''}
+    </div>
+  `).join('');
+}
+
+function refreshAllCustomWidgets() {
+  renderTasksTodoWidget();
+  renderClassNoticeWidget();
+  renderClassDutyWidget();
+}
+
+function initAutonomousWidgets() {
+  loadWidgetLayoutFromStorage();
+  applyDashboardWidgetLayout();
+
+  // 설정 모달 탭 전환 이벤트
+  document.getElementById('btn-settings-tab-class')?.addEventListener('click', () => switchSettingsModalTab('class'));
+  document.getElementById('btn-settings-tab-widgets')?.addEventListener('click', () => switchSettingsModalTab('widgets'));
+  document.getElementById('btn-jump-widget-customizer')?.addEventListener('click', () => switchSettingsModalTab('widgets'));
+
+  // 추천 프리셋 & 초기화 버튼
+  document.querySelectorAll('.widget-preset-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const preset = btn.dataset.widgetPreset;
+      currentWidgetSlots = cloneLayoutPreset(preset);
+      saveWidgetLayoutToStorage();
+      applyDashboardWidgetLayout();
+      renderWidgetEditorUI();
+      const label = preset === 'classroom' ? '학급 운영' : preset === 'study' ? '학습 집중' : '기본 표준';
+      showToast(`'${label}' 전광판 배치가 적용되었습니다!`);
+    });
+  });
+
+  document.getElementById('btn-reset-widget-layout')?.addEventListener('click', () => {
+    currentWidgetSlots = cloneLayoutPreset('default');
+    selectedEditorSlotId = 'L1';
+    saveWidgetLayoutToStorage();
+    applyDashboardWidgetLayout();
+    renderWidgetEditorUI();
+    showToast('기본 학급 전광판 배치로 초기화되었습니다.');
+  });
+
+  // 미니 보드 칸 선택 & 원클릭 [↔ 교체]
+  document.getElementById('widget-mini-board')?.addEventListener('click', (e) => {
+    const swapBtn = e.target.closest('[data-quick-swap]');
+    if (swapBtn && swapBtn.dataset.quickSwap) {
+      e.stopPropagation();
+      swapTwoEditorSlots(selectedEditorSlotId, swapBtn.dataset.quickSwap);
+      return;
+    }
+    const slotCard = e.target.closest('[data-mini-slot]');
+    if (slotCard && slotCard.dataset.miniSlot) {
+      selectedEditorSlotId = slotCard.dataset.miniSlot;
+      renderWidgetEditorUI();
+    }
+  });
+
+  // 선택한 칸 비우기
+  document.getElementById('btn-empty-selected-slot')?.addEventListener('click', clearSelectedEditorSlot);
+
+  // 하단 단순 위젯 선택 그리드 (1-클릭 교체 / 자리 스왑)
+  document.getElementById('widget-simple-picker-grid')?.addEventListener('click', (e) => {
+    const pickBtn = e.target.closest('[data-pick-widget]');
+    if (!pickBtn || !pickBtn.dataset.pickWidget) return;
+    assignWidgetToSelectedSlot(pickBtn.dataset.pickWidget);
+  });
+
+  // [위젯 8] 수행평가 항목 클릭 -> 시간표 슬롯 상세 모달 바로 열기
+  document.getElementById('widget-tasks-list')?.addEventListener('click', (e) => {
+    const row = e.target.closest('.task-todo-jump-item');
+    if (!row) return;
+    openTimetableSlotModal(
+      row.dataset.slotKey,
+      row.dataset.grade,
+      row.dataset.class,
+      row.dataset.dayIndex,
+      row.dataset.dayName,
+      row.dataset.perio,
+      row.dataset.subject,
+      row.dataset.weekMonday
+    );
+  });
+
+  // [위젯 9] 우리반 공지 추가 / 체크 / 고정 / 삭제
+  const addClassNotice = () => {
+    const input = document.getElementById('input-class-notice');
+    const text = input?.value.trim();
+    if (!text) return;
+    const key = `${state.selectedGrade || 1}_${state.selectedClass || 1}`;
+    const map = loadClassNoticesMap();
+    if (!Array.isArray(map[key])) map[key] = [];
+    map[key].push({ text, done: false, pinned: false });
+    saveClassNoticesMap(map);
+    input.value = '';
+    renderClassNoticeWidget();
+  };
+  document.getElementById('btn-add-class-notice')?.addEventListener('click', addClassNotice);
+  document.getElementById('input-class-notice')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      addClassNotice();
+    }
+  });
+  document.getElementById('btn-clear-done-notices')?.addEventListener('click', () => {
+    const key = `${state.selectedGrade || 1}_${state.selectedClass || 1}`;
+    const map = loadClassNoticesMap();
+    if (Array.isArray(map[key])) {
+      map[key] = map[key].filter(it => !it.done);
+      saveClassNoticesMap(map);
+      renderClassNoticeWidget();
+    }
+  });
+  document.getElementById('widget-class-notice-list')?.addEventListener('click', (e) => {
+    const key = `${state.selectedGrade || 1}_${state.selectedClass || 1}`;
+    const map = loadClassNoticesMap();
+    const arr = map[key];
+    if (!Array.isArray(arr)) return;
+
+    const toggleBtn = e.target.closest('[data-notice-toggle]');
+    const pinBtn = e.target.closest('[data-notice-pin]');
+    const delBtn = e.target.closest('[data-notice-del]');
+    if (toggleBtn) {
+      const idx = parseInt(toggleBtn.dataset.noticeToggle, 10);
+      if (arr[idx]) arr[idx].done = !arr[idx].done;
+    } else if (pinBtn) {
+      const idx = parseInt(pinBtn.dataset.noticePin, 10);
+      if (arr[idx]) arr[idx].pinned = !arr[idx].pinned;
+    } else if (delBtn) {
+      const idx = parseInt(delBtn.dataset.noticeDel, 10);
+      arr.splice(idx, 1);
+    } else {
+      return;
+    }
+    saveClassNoticesMap(map);
+    renderClassNoticeWidget();
+  });
+
+  // [위젯 10] 다음 급식 날짜 이동
+  document.getElementById('btn-next-meal-prev')?.addEventListener('click', () => {
+    if (nextMealOffsetDays === null) nextMealOffsetDays = getDefaultNextSchoolDayOffset();
+    nextMealOffsetDays--;
+    renderNextMealWidget();
+  });
+  document.getElementById('btn-next-meal-next')?.addEventListener('click', () => {
+    if (nextMealOffsetDays === null) nextMealOffsetDays = getDefaultNextSchoolDayOffset();
+    nextMealOffsetDays++;
+    renderNextMealWidget();
+  });
+  document.getElementById('btn-next-meal-reset')?.addEventListener('click', () => {
+    nextMealOffsetDays = getDefaultNextSchoolDayOffset();
+    renderNextMealWidget();
+  });
+
+  // [위젯 12] 수업 · 자습 타이머 컨트롤
+  const stopStudyTimer = () => {
+    studyTimerState.running = false;
+    if (studyTimerState.intervalId) {
+      clearInterval(studyTimerState.intervalId);
+      studyTimerState.intervalId = null;
+    }
+    updateStudyTimerDisplay();
+  };
+  document.getElementById('btn-timer-toggle')?.addEventListener('click', () => {
+    if (studyTimerState.running) {
+      stopStudyTimer();
+    } else {
+      if (studyTimerState.remainSec <= 0) studyTimerState.remainSec = studyTimerState.totalSec;
+      studyTimerState.running = true;
+      updateStudyTimerDisplay();
+      studyTimerState.intervalId = setInterval(() => {
+        if (studyTimerState.remainSec > 0) {
+          studyTimerState.remainSec--;
+          updateStudyTimerDisplay();
+        }
+        if (studyTimerState.remainSec <= 0) {
+          stopStudyTimer();
+          playTimerChime();
+          showToast('⏰ 설정한 타이머 시간이 종료되었습니다!');
+        }
+      }, 1000);
+    }
+  });
+  document.getElementById('btn-timer-reset')?.addEventListener('click', () => {
+    stopStudyTimer();
+    studyTimerState.remainSec = studyTimerState.totalSec;
+    updateStudyTimerDisplay();
+  });
+  document.querySelectorAll('.timer-preset-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const mins = parseInt(btn.dataset.timerPreset, 10) || 25;
+      stopStudyTimer();
+      studyTimerState.totalSec = mins * 60;
+      studyTimerState.remainSec = mins * 60;
+      updateStudyTimerDisplay();
+    });
+  });
+  document.getElementById('btn-timer-minus1')?.addEventListener('click', () => {
+    studyTimerState.totalSec = Math.max(60, studyTimerState.totalSec - 60);
+    studyTimerState.remainSec = Math.max(60, studyTimerState.remainSec - 60);
+    updateStudyTimerDisplay();
+  });
+  document.getElementById('btn-timer-plus1')?.addEventListener('click', () => {
+    studyTimerState.totalSec = Math.min(180 * 60, studyTimerState.totalSec + 60);
+    studyTimerState.remainSec = Math.min(180 * 60, studyTimerState.remainSec + 60);
+    updateStudyTimerDisplay();
+  });
+  document.getElementById('btn-timer-sound')?.addEventListener('click', (e) => {
+    studyTimerState.soundOn = !studyTimerState.soundOn;
+    e.currentTarget.textContent = studyTimerState.soundOn ? '🔔 벨소리 켜짐' : '🔕 벨소리 꺼짐';
+  });
+
+  // [위젯 13] 랜덤 번호 추첨기
+  try {
+    const savedMax = parseInt(localStorage.getItem(PICKER_CONFIG_STORAGE_KEY) || '28', 10);
+    if (savedMax >= 2 && savedMax <= 50) {
+      randomPickerState.maxNum = savedMax;
+      const maxInput = document.getElementById('input-picker-max');
+      if (maxInput) maxInput.value = String(savedMax);
+    }
+  } catch (e) {}
+
+  document.getElementById('input-picker-max')?.addEventListener('change', (e) => {
+    const val = Math.min(50, Math.max(2, parseInt(e.target.value, 10) || 28));
+    e.target.value = String(val);
+    randomPickerState.maxNum = val;
+    try { localStorage.setItem(PICKER_CONFIG_STORAGE_KEY, String(val)); } catch (_) {}
+  });
+
+  document.getElementById('btn-picker-draw')?.addEventListener('click', () => {
+    if (randomPickerState.animating) return;
+    const maxN = Math.min(50, Math.max(2, parseInt(document.getElementById('input-picker-max')?.value || '28', 10)));
+    const count = Math.min(maxN, Math.max(1, parseInt(document.getElementById('select-picker-count')?.value || '1', 10)));
+    const noDup = document.getElementById('chk-picker-no-dup')?.checked !== false;
+    const resEl = document.getElementById('widget-picker-result');
+    const histEl = document.getElementById('widget-picker-history');
+    if (!resEl) return;
+
+    let pool = [];
+    for (let n = 1; n <= maxN; n++) {
+      if (!noDup || !randomPickerState.history.includes(n)) pool.push(n);
+    }
+    if (pool.length < count) {
+      randomPickerState.history = [];
+      pool = Array.from({ length: maxN }, (_, i) => i + 1);
+      showToast('모든 번호가 한 번씩 추첨되어 목록을 새로 시작합니다!');
+    }
+
+    randomPickerState.animating = true;
+    let ticks = 0;
+    const rollTimer = setInterval(() => {
+      ticks++;
+      const preview = Array.from({ length: count }, () => Math.floor(Math.random() * maxN) + 1);
+      resEl.innerHTML = preview.map(n => `<span class="px-2.5 py-1 rounded-xl bg-brand-100 dark:bg-brand-900/60 text-brand-700 dark:text-brand-300">${n}번</span>`).join('');
+      if (ticks >= 7) {
+        clearInterval(rollTimer);
+        const shuffled = [...pool].sort(() => Math.random() - 0.5);
+        const picked = shuffled.slice(0, count).sort((a, b) => a - b);
+        picked.forEach(n => randomPickerState.history.push(n));
+        resEl.innerHTML = picked.map(n => `<span class="px-3 py-1 rounded-xl bg-brand-600 text-white shadow-xs">${n}번</span>`).join('');
+        if (histEl) {
+          const recent = randomPickerState.history.slice(-8).map(n => `${n}번`).join(', ');
+          histEl.textContent = `추첨 기록(${randomPickerState.history.length}명): ${recent}`;
+        }
+        randomPickerState.animating = false;
+      }
+    }, 55);
+  });
+
+  document.getElementById('btn-picker-reset-history')?.addEventListener('click', () => {
+    randomPickerState.history = [];
+    const resEl = document.getElementById('widget-picker-result');
+    const histEl = document.getElementById('widget-picker-history');
+    if (resEl) resEl.innerHTML = '<span class="text-xs font-bold text-slate-400">추첨 버튼을 눌러주세요</span>';
+    if (histEl) histEl.textContent = '최근 추첨 기록 없음';
+  });
+
+  // [위젯 14] 주번 · 당번 편집 토글 및 저장
+  document.getElementById('btn-toggle-duty-edit')?.addEventListener('click', () => {
+    const viewEl = document.getElementById('widget-duty-view');
+    const editEl = document.getElementById('widget-duty-edit');
+    if (!viewEl || !editEl) return;
+    const isEditing = !editEl.classList.contains('hidden');
+    editEl.classList.toggle('hidden', isEditing);
+    viewEl.classList.toggle('hidden', !isEditing);
+  });
+  document.getElementById('btn-save-duty')?.addEventListener('click', () => {
+    const key = `${state.selectedGrade || 1}_${state.selectedClass || 1}`;
+    const all = loadClassDutyMap();
+    all[key] = {
+      d1: document.getElementById('input-duty-1')?.value.trim() || '미지정',
+      d2: document.getElementById('input-duty-2')?.value.trim() || '미지정',
+      d3: document.getElementById('input-duty-3')?.value.trim() || '미지정'
+    };
+    try { localStorage.setItem(CLASS_DUTY_STORAGE_KEY, JSON.stringify(all)); } catch (_) {}
+    document.getElementById('widget-duty-edit')?.classList.add('hidden');
+    document.getElementById('widget-duty-view')?.classList.remove('hidden');
+    renderClassDutyWidget();
+    showToast('주번 · 당번 안내가 저장되었습니다.');
+  });
+
+  // [위젯 15] 오늘의 영단어 새로고침
+  document.getElementById('btn-refresh-daily-word')?.addEventListener('click', () => {
+    dailyWordManualOffset++;
+    renderDailyWordQuoteWidget();
+  });
+
+  // [위젯 17] 나만의 바로가기 편집 / 추가 / 삭제
+  document.getElementById('btn-toggle-custom-links-edit')?.addEventListener('click', (e) => {
+    isCustomLinksEditMode = !isCustomLinksEditMode;
+    document.getElementById('widget-custom-links-form')?.classList.toggle('hidden', !isCustomLinksEditMode);
+    e.currentTarget.textContent = isCustomLinksEditMode ? '완료' : '편집';
+    renderCustomLinksWidget();
+  });
+  document.getElementById('btn-add-custom-link')?.addEventListener('click', () => {
+    const nameIn = document.getElementById('input-custom-link-name');
+    const urlIn = document.getElementById('input-custom-link-url');
+    const name = nameIn?.value.trim();
+    let url = urlIn?.value.trim();
+    if (!name || !url) {
+      showToast('사이트 이름과 주소를 모두 입력해 주세요.');
+      return;
+    }
+    if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+    const links = loadCustomLinks();
+    links.push({ name, url });
+    saveCustomLinks(links);
+    nameIn.value = '';
+    urlIn.value = '';
+    renderCustomLinksWidget();
+  });
+  document.getElementById('widget-custom-links-grid')?.addEventListener('click', (e) => {
+    const delBtn = e.target.closest('[data-del-custom-link]');
+    if (!delBtn) return;
+    e.preventDefault();
+    const idx = parseInt(delBtn.dataset.delCustomLink, 10);
+    const links = loadCustomLinks();
+    if (links.length <= 1) {
+      showToast('최소 1개의 바로가기는 남겨두어야 합니다.');
+      return;
+    }
+    links.splice(idx, 1);
+    saveCustomLinks(links);
+    renderCustomLinksWidget();
+  });
+
+  // 초기 데이터 렌더링
+  refreshAllCustomWidgets();
+  renderDailyWordQuoteWidget();
+  renderCustomLinksWidget();
+}
+
+// 12-C. 업데이트 온보딩 알림판 (최초 접속 시 표시 + 다시 보지 않기 영구 저장)
+const UPDATE_NOTICE_DISMISS_KEY = 'kumho_update_notice_dismissed_v20261216';
+
+function initUpdateNoticeModal() {
+  const modal = document.getElementById('modal-update-notice');
+  if (!modal) return;
+
+  const closeOnly = () => closeModal('modal-update-notice');
+
+  document.getElementById('btn-update-notice-x')?.addEventListener('click', closeOnly);
+  document.getElementById('btn-update-notice-close')?.addEventListener('click', closeOnly);
+
+  document.getElementById('btn-update-notice-never')?.addEventListener('click', () => {
+    try {
+      localStorage.setItem(UPDATE_NOTICE_DISMISS_KEY, '1');
+    } catch (e) {}
+    closeModal('modal-update-notice');
+    showToast('이 전광판에서는 업데이트 안내를 다시 표시하지 않습니다.');
+  });
+
+  document.getElementById('btn-update-notice-try-widgets')?.addEventListener('click', () => {
+    closeModal('modal-update-notice');
+    if (typeof switchSettingsModalTab === 'function') switchSettingsModalTab('widgets');
+    openModal('modal-settings');
+  });
+
+  let dismissed = false;
+  try {
+    dismissed = localStorage.getItem(UPDATE_NOTICE_DISMISS_KEY) === '1';
+  } catch (e) {}
+
+  if (!dismissed) {
+    setTimeout(() => {
+      openModal('modal-update-notice');
+      if (window.lucide) lucide.createIcons();
+    }, 450);
+  }
 }
 
 // 13. 앱 초기화 시작
@@ -4338,6 +5858,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   initSettingsModal();
   initDDayModal();
   initEventListeners();
+  initAutonomousWidgets();
+  initUpdateNoticeModal();
 
   state.timetableMonday = getMondayOfWeek(state.currentDate);
 

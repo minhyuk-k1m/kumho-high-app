@@ -844,18 +844,20 @@ body.kiosk-mode [data-mobile-nav="true"] {
   .home-period-card .hp-teacher { font-size: 1.04rem; }
 }
 
-/* 홈 급식 메뉴 목록: 2열 그리드로 영역을 가득 채움 (줄바꿈/잘림 방지 적정 폰트 크기) */
+/* 홈 급식 메뉴 목록: 2열 그리드로 영역을 가득 채움 (줄바꿈/잘림/세로겹침 원천 방지) */
 .home-dish-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: minmax(0, 1fr);
+  grid-auto-rows: minmax(1.35em, 1fr);
   column-gap: 0.85rem;
-  row-gap: 0.15rem;
+  row-gap: 0.2rem;
   align-items: center;
   font-size: 0.92rem;
+  line-height: 1.3;
   font-weight: 700;
   color: #1E293B;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 .dark .home-dish-list { color: #E2E8F0; }
 .home-dish-list li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1620,6 +1622,354 @@ html.is-smartphone #modal-timetable-detail > div {
   max-height: 86dvh !important;
   border-radius: 1.35rem !important;
 }
+
+/* ========================================================
+   대시보드 자율 배치 위젯 시스템 (7-슬롯 한 화면 꽉 채움 & 미니 보드 편집기)
+   ======================================================== */
+@media (min-width: 1024px) {
+  #home-board.active-cols-1 {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  #home-board.active-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  #home-board.active-cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+
+  /* 전자칠판/데스크톱: 1화면 꽉 채움 유지 (바깥 열 스크롤 원천 차단) */
+  .home-widget-col {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* 동적 슬롯 크기 자동 조절 (공간이 남으면 남은 위젯이 자동으로 확대되어 빈틈 제거) */
+  .home-widget-col > .dashboard-widget-card.slot-size-bar {
+    flex: 0 0 auto !important;
+    min-height: 84px !important;
+    max-height: 98px !important;
+  }
+  .home-widget-col > .dashboard-widget-card.slot-size-fill {
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+    overflow: hidden;
+  }
+  .home-widget-col > .dashboard-widget-card.slot-size-major {
+    flex: 1.55 1 0 !important;
+    min-height: 0 !important;
+    overflow: hidden;
+  }
+  .home-widget-col > .dashboard-widget-card.slot-size-minor {
+    flex: 0.72 1 0 !important;
+    min-height: 0 !important;
+    overflow: hidden;
+  }
+  .home-widget-col > .dashboard-widget-card.slot-size-r-top {
+    flex: 1.05 1 0 !important;
+    min-height: 0 !important;
+    overflow: hidden;
+  }
+  .home-widget-col > .dashboard-widget-card.slot-size-r-mid {
+    flex: 0.92 1 0 !important;
+    min-height: 0 !important;
+    overflow: hidden;
+  }
+  .home-widget-col > .dashboard-widget-card.slot-size-r-bot {
+    flex: 1.25 1 0 !important;
+    min-height: 0 !important;
+    overflow: hidden;
+  }
+
+  /* 컴팩트 위젯이 남은 공간을 채울 때 내부 요소가 위아래로 균형 있게 펴지도록 정렬 */
+  .home-widget-col > .dashboard-widget-card[data-widget-sizing="compact"].slot-size-fill,
+  .home-widget-col > .dashboard-widget-card[data-widget-sizing="compact"].slot-size-minor,
+  .home-widget-col > .dashboard-widget-card[data-widget-sizing="compact"].slot-size-r-top,
+  .home-widget-col > .dashboard-widget-card[data-widget-sizing="compact"].slot-size-r-mid,
+  .home-widget-col > .dashboard-widget-card[data-widget-sizing="compact"].slot-size-r-bot {
+    justify-content: space-between;
+  }
+
+  /* 오늘의 급식 내부 리스트만 부드럽게 스크롤 (시간표는 현재 교시 ring-2 테두리가 잘리지 않도록 기본 overflow 유지) */
+  #widget-today-meal #home-meal-preview-grid {
+    overflow-y: auto;
+  }
+
+  /* 작은 칸(우측 3단 등)에 배치된 '오늘의 급식' 간소화 2열 병렬 모드 */
+  #widget-today-meal.widget-compact-slot {
+    padding: 0.75rem 0.9rem !important;
+  }
+  #widget-today-meal.widget-compact-slot > div:first-child {
+    margin-bottom: 0.45rem !important;
+    padding-bottom: 0.4rem !important;
+  }
+  #widget-today-meal.widget-compact-slot #home-meal-preview-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.5rem !important;
+    overflow: hidden !important;
+  }
+  #widget-today-meal.widget-compact-slot #home-meal-preview-grid > div {
+    padding: 0.5rem 0.6rem !important;
+    border-left-width: 3px !important;
+    min-height: 0 !important;
+  }
+  #widget-today-meal.widget-compact-slot #home-meal-preview-grid > div > div:first-child {
+    margin-bottom: 0.3rem !important;
+  }
+  #widget-today-meal.widget-compact-slot #home-meal-preview-grid > div > div:first-child > span:first-child {
+    font-size: 0.68rem !important;
+    padding: 0.15rem 0.45rem !important;
+    border-radius: 0.45rem !important;
+  }
+  #widget-today-meal.widget-compact-slot #home-lunch-kcal,
+  #widget-today-meal.widget-compact-slot #home-dinner-kcal {
+    font-size: 0.65rem !important;
+  }
+  #widget-today-meal.widget-compact-slot .home-dish-list {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-auto-rows: minmax(0, auto) !important;
+    row-gap: 0.1rem !important;
+    font-size: 0.74rem !important;
+    line-height: 1.25 !important;
+    align-content: start !important;
+    overflow-y: auto !important;
+  }
+
+  /* 작은 칸(우측 3단 등)에 배치된 '오늘 우리반 시간표' 간소화 컴팩트 모드 */
+  #widget-today-timetable.widget-compact-slot {
+    padding: 0.75rem 0.9rem !important;
+  }
+  #widget-today-timetable.widget-compact-slot > div:first-child {
+    margin-bottom: 0.4rem !important;
+    padding-bottom: 0.35rem !important;
+  }
+  #widget-today-timetable.widget-compact-slot #home-timetable-list {
+    gap: 0.22rem !important;
+    overflow-y: auto !important;
+    padding: 2px !important;
+  }
+  #widget-today-timetable.widget-compact-slot .home-period-card {
+    min-height: 24px !important;
+    padding: 0.12rem 0.5rem !important;
+    border-radius: 0.55rem !important;
+    gap: 0.4rem !important;
+  }
+  #widget-today-timetable.widget-compact-slot .home-period-card .hp-num {
+    width: 1.3rem !important;
+    height: 1.3rem !important;
+    font-size: 0.72rem !important;
+    border-radius: 0.4rem !important;
+  }
+  #widget-today-timetable.widget-compact-slot .home-period-card .hp-subject {
+    font-size: 0.78rem !important;
+  }
+  #widget-today-timetable.widget-compact-slot .home-period-card .hp-teacher {
+    font-size: 0.7rem !important;
+  }
+  #widget-today-timetable.widget-compact-slot .now-period-pill {
+    padding: 0.1rem 0.35rem !important;
+    font-size: 0.62rem !important;
+  }
+}
+
+html.is-smartphone .home-widget-col {
+  height: auto !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+}
+html.is-smartphone .home-widget-col.hidden {
+  display: none !important;
+}
+html.is-smartphone .dashboard-widget-card {
+  flex: none !important;
+  max-height: none !important;
+}
+
+/* 간소화 전광판 미니 미리보기 슬롯 스타일 */
+.mini-slot-card {
+  transition: all 0.16s ease;
+  user-select: none;
+}
+.mini-slot-card.is-selected {
+  border-color: #1365C8 !important;
+  background-color: rgba(19, 101, 200, 0.08) !important;
+  box-shadow: 0 0 0 2px rgba(19, 101, 200, 0.28);
+}
+.dark .mini-slot-card.is-selected {
+  border-color: #3B82F6 !important;
+  background-color: rgba(59, 130, 246, 0.18) !important;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.35);
+}
+
+@keyframes slotSwapFlash {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(19, 101, 200, 0.55); }
+  45% { transform: scale(1.02); box-shadow: 0 0 0 6px rgba(19, 101, 200, 0.25); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(19, 101, 200, 0); }
+}
+.mini-slot-card.swap-flash {
+  animation: slotSwapFlash 0.55s ease-out;
+}
+
+/* ========================================================
+   업데이트 알림판 움직이는 위젯 설정 가이드 애니메이션 (6초 루프)
+   ======================================================== */
+.update-demo-stage {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.update-demo-step-pill {
+  position: relative;
+  display: inline-grid;
+  align-items: center;
+}
+.update-demo-step-pill > span {
+  grid-area: 1 / 1;
+  opacity: 0;
+  white-space: nowrap;
+}
+.demo-step-t1 { animation: demoStep1 6s infinite; }
+.demo-step-t2 { animation: demoStep2 6s infinite; }
+.demo-step-t3 { animation: demoStep3 6s infinite; }
+
+@keyframes demoStep1 {
+  0%, 27% { opacity: 1; }
+  31%, 100% { opacity: 0; }
+}
+@keyframes demoStep2 {
+  0%, 28% { opacity: 0; }
+  32%, 60% { opacity: 1; }
+  64%, 100% { opacity: 0; }
+}
+@keyframes demoStep3 {
+  0%, 61% { opacity: 0; }
+  65%, 96% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.update-demo-gear-btn {
+  animation: demoGearPulse 6s infinite;
+}
+@keyframes demoGearPulse {
+  0%, 10% { border-color: #334155; background-color: #1E293B; transform: scale(1); }
+  16%, 24% { border-color: #3B82F6; background-color: rgba(37, 99, 235, 0.35); transform: scale(1.1); }
+  30%, 100% { border-color: #334155; background-color: #1E293B; transform: scale(1); }
+}
+
+.update-demo-target-slot {
+  display: grid;
+  align-items: center;
+  animation: demoTargetSlot 6s infinite;
+}
+.update-demo-target-slot > span {
+  grid-area: 1 / 1;
+}
+.demo-slot-old { animation: demoSlotOld 6s infinite; }
+.demo-slot-new { animation: demoSlotNew 6s infinite; }
+
+@keyframes demoTargetSlot {
+  0%, 34% {
+    background-color: rgba(56, 189, 248, 0.14);
+    border-color: rgba(56, 189, 248, 0.4);
+    box-shadow: none;
+  }
+  42%, 67% {
+    background-color: rgba(37, 99, 235, 0.28);
+    border-color: #3B82F6;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.35);
+  }
+  72%, 94% {
+    background-color: rgba(16, 185, 129, 0.22);
+    border-color: #10B981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.3);
+  }
+  100% {
+    background-color: rgba(56, 189, 248, 0.14);
+    border-color: rgba(56, 189, 248, 0.4);
+    box-shadow: none;
+  }
+}
+@keyframes demoSlotOld {
+  0%, 68% { opacity: 1; transform: translateY(0); }
+  72%, 96% { opacity: 0; transform: translateY(-6px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes demoSlotNew {
+  0%, 68% { opacity: 0; transform: translateY(6px); }
+  73%, 95% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(6px); }
+}
+
+.update-demo-pick-btn {
+  animation: demoPickBtn 6s infinite;
+}
+@keyframes demoPickBtn {
+  0%, 60% {
+    background-color: rgba(30, 41, 59, 0.85);
+    border-color: #334155;
+    color: #CBD5E1;
+    transform: scale(1);
+  }
+  66%, 72% {
+    background-color: #1365C8;
+    border-color: #60A5FA;
+    color: #FFFFFF;
+    transform: scale(0.96);
+  }
+  76%, 94% {
+    background-color: rgba(16, 185, 129, 0.22);
+    border-color: #10B981;
+    color: #A7F3D0;
+    transform: scale(1);
+  }
+  100% {
+    background-color: rgba(30, 41, 59, 0.85);
+    border-color: #334155;
+    color: #CBD5E1;
+    transform: scale(1);
+  }
+}
+
+.update-demo-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 20;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45));
+  animation: demoCursorPath 6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.update-demo-ripple {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  border: 2px solid #60A5FA;
+  opacity: 0;
+  animation: demoClickRipple 6s infinite;
+}
+
+@keyframes demoCursorPath {
+  0%   { left: 74%; top: 20%; opacity: 0; }
+  8%   { left: 91%; top: 10%; opacity: 1; }
+  22%  { left: 91%; top: 10%; opacity: 1; }
+  38%  { left: 80%; top: 49%; opacity: 1; }
+  50%  { left: 80%; top: 49%; opacity: 1; }
+  65%  { left: 20%; top: 82%; opacity: 1; }
+  78%  { left: 20%; top: 82%; opacity: 1; }
+  94%  { left: 78%; top: 49%; opacity: 0.9; }
+  100% { left: 78%; top: 49%; opacity: 0; }
+}
+@keyframes demoClickRipple {
+  0%, 13%, 23%, 39%, 49%, 64%, 74%, 100% { opacity: 0; transform: scale(0.4); }
+  16%, 42%, 67% { opacity: 0.95; transform: scale(1); }
+  21%, 47%, 72% { opacity: 0; transform: scale(2.1); }
+}
+
+
+
 
 
 
