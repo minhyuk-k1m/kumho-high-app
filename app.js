@@ -4372,7 +4372,12 @@ function initEventListeners() {
   // ESC 키로 모든 모달 닫기
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      ['modal-settings', 'modal-school-info', 'modal-dday-setting', 'modal-timetable-detail', 'modal-update-notice'].forEach(id => closeModal(id));
+      ['modal-settings', 'modal-school-info', 'modal-dday-setting', 'modal-timetable-detail', 'modal-update-notice', 'modal-gallery-lightbox', 'modal-gallery-crop'].forEach(id => closeModal(id));
+      const qrModal = document.getElementById('modal-gallery-qr');
+      if (qrModal && !qrModal.classList.contains('hidden')) {
+        closeModal('modal-gallery-qr');
+        if (typeof stopGalleryQrSession === 'function') stopGalleryQrSession();
+      }
     }
   });
 
@@ -4438,9 +4443,14 @@ function initEventListeners() {
     }
   });
 
-  document.querySelectorAll('#modal-settings, #modal-school-info, #modal-dday-setting, #modal-timetable-detail, #modal-update-notice').forEach(modal => {
+  document.querySelectorAll('#modal-settings, #modal-school-info, #modal-dday-setting, #modal-timetable-detail, #modal-update-notice, #modal-gallery-qr, #modal-gallery-lightbox, #modal-gallery-crop').forEach(modal => {
     modal.addEventListener('click', (e) => {
-      if (e.target === modal) modal.classList.add('hidden');
+      if (e.target === modal) {
+        modal.classList.add('hidden');
+        if (modal.id === 'modal-gallery-qr' && typeof stopGalleryQrSession === 'function') {
+          stopGalleryQrSession();
+        }
+      }
     });
   });
 }
@@ -4464,12 +4474,13 @@ const DASHBOARD_WIDGET_CATALOG = [
   { id: 'hourly_weather', name: '실시간 시간별 날씨', category: 'core', catLabel: '기본 보드', icon: 'cloud-sun', defaultCol: 'right', desc: '금호고(운암2동) 현재 ~ +3시간 기온 그래프와 강수확률을 표시합니다.' },
   { id: 'upcoming_schedule', name: '다가오는 학사일정', category: 'core', catLabel: '기본 보드', icon: 'calendar', defaultCol: 'right', desc: '다가오는 금호고 학사일정 3개와 학교 공식 바로가기를 표시합니다.' },
 
-  // 학급 · 수업 실용 위젯 (5종)
+  // 학급 · 수업 실용 위젯 (6종)
   { id: 'tasks_todo', name: '수행평가 · 과제 모아보기', category: 'class', catLabel: '학급·수업', icon: 'clipboard-check', defaultCol: 'center', desc: '시간표에 등록한 수행평가·준비물·숙제를 한곳에 모아 보여줍니다.' },
   { id: 'class_notice', name: '우리반 공지 · 알림장', category: 'class', catLabel: '학급·수업', icon: 'megaphone', defaultCol: 'center', desc: '학급 전달사항과 제출 기한 메모를 작성·체크하는 알림 보드입니다.' },
   { id: 'class_duty', name: '우리반 주번 · 당번 안내', category: 'class', catLabel: '학급·수업', icon: 'users', defaultCol: 'left', desc: '이번 주 주번, 칠판·환기, 청소 구역 담당을 게시하고 편집합니다.' },
   { id: 'study_timer', name: '수업 · 자습 타이머', category: 'class', catLabel: '학급·수업', icon: 'timer', defaultCol: 'right', desc: '모둠 활동·발표·야간자율학습용 카운트다운 및 종료 차임벨 타이머입니다.' },
   { id: 'random_picker', name: '랜덤 번호 추첨기', category: 'class', catLabel: '학급·수업', icon: 'shuffle', defaultCol: 'right', desc: '반 번호 범위에서 중복 제외 옵션으로 발표자·당번을 공정하게 뽑습니다.' },
+  { id: 'class_gallery', name: '우리반 사진첩', category: 'class', catLabel: '학급·수업', icon: 'images', defaultCol: 'right', desc: '기기 사진 업로드 및 QR 코드로 스마트폰 사진을 모아 옆으로 넘겨보는 사진첩입니다.' },
 
   // 급식 · 기상 확장 위젯 (2종)
   { id: 'tomorrow_meal', name: '다음 급식 미리보기', category: 'life', catLabel: '급식·기상', icon: 'sparkles', defaultCol: 'center', desc: '내일(주말엔 다음 등교일) 중식·석식 메뉴를 미리 확인합니다.' },
@@ -4707,6 +4718,7 @@ function applyDashboardWidgetLayout() {
   if (activeSet.has('class_duty')) renderClassDutyWidget();
   if (activeSet.has('daily_word_quote')) renderDailyWordQuoteWidget();
   if (activeSet.has('custom_links')) renderCustomLinksWidget();
+  if (activeSet.has('class_gallery') && typeof renderClassGalleryWidget === 'function') renderClassGalleryWidget();
 
   if (window.lucide) {
     lucide.createIcons();
@@ -5467,6 +5479,7 @@ function refreshAllCustomWidgets() {
   renderTasksTodoWidget();
   renderClassNoticeWidget();
   renderClassDutyWidget();
+  if (typeof renderClassGalleryWidget === 'function') renderClassGalleryWidget();
 }
 
 function initAutonomousWidgets() {
@@ -5848,8 +5861,1336 @@ function initUpdateNoticeModal() {
   }
 }
 
+// 12-D. 우리반 사진첩 위젯 (IndexedDB + 스와이프 캐러셀 + QR E2EE MQTT/BroadcastChannel 전송)
+// ========================================================
+const GALLERY_DB_NAME = 'KumhoPhotoDB';
+const GALLERY_DB_VERSION = 1;
+const GALLERY_STORE_NAME = 'photos';
+const GALLERY_MAX_PHOTOS = 30;
+const GALLERY_CHUNK_SIZE = 24000;
+const GALLERY_MQTT_BROKERS = [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://mqtt.eclipseprojects.io:443/mqtt'
+];
+const GALLERY_CDN_QR = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
+const GALLERY_CDN_MQTT = 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js';
+
+let galleryDbPromise = null;
+let galleryPhotos = [];
+let galleryCurrentIndex = 0;
+let galleryFitContain = false;
+let gallerySwipeBound = false;
+let galleryQrSession = null; // { roomId, keyB64, brokerIdx, mqttClient, bc, receivedCount, seenPhotoIds, chunkBuffers, uploadUrl }
+const galleryLoadedScripts = new Map();
+
+function getGalleryClassKey() {
+  const g = state?.selectedGrade || 1;
+  const c = state?.selectedClass || 2;
+  return `${g}-${c}`;
+}
+
+function loadExternalScriptOnce(src) {
+  if (galleryLoadedScripts.has(src)) return galleryLoadedScripts.get(src);
+  const p = new Promise((resolve, reject) => {
+    const existing = document.querySelector(`script[src="${src}"]`);
+    if (existing && existing.dataset.loaded === '1') {
+      resolve();
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = src;
+    script.async = true;
+    script.onload = () => {
+      script.dataset.loaded = '1';
+      resolve();
+    };
+    script.onerror = () => {
+      galleryLoadedScripts.delete(src);
+      reject(new Error(`스크립트 로드 실패: ${src}`));
+    };
+    document.head.appendChild(script);
+  });
+  galleryLoadedScripts.set(src, p);
+  return p;
+}
+
+function openGalleryDb() {
+  if (galleryDbPromise) return galleryDbPromise;
+  galleryDbPromise = new Promise((resolve, reject) => {
+    if (!window.indexedDB) {
+      reject(new Error('이 브라우저는 IndexedDB를 지원하지 않습니다.'));
+      return;
+    }
+    const req = indexedDB.open(GALLERY_DB_NAME, GALLERY_DB_VERSION);
+    req.onupgradeneeded = (e) => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains(GALLERY_STORE_NAME)) {
+        const store = db.createObjectStore(GALLERY_STORE_NAME, { keyPath: 'id' });
+        store.createIndex('classKey', 'classKey', { unique: false });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => {
+      galleryDbPromise = null;
+      reject(req.error || new Error('사진 저장소 열기 실패'));
+    };
+  });
+  return galleryDbPromise;
+}
+
+async function galleryDbGetByClass(classKey) {
+  const db = await openGalleryDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(GALLERY_STORE_NAME, 'readonly');
+    const idx = tx.objectStore(GALLERY_STORE_NAME).index('classKey');
+    const req = idx.getAll(classKey);
+    req.onsuccess = () => {
+      const list = (req.result || []).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      resolve(list);
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function galleryDbPutPhoto(record) {
+  const db = await openGalleryDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(GALLERY_STORE_NAME, 'readwrite');
+    tx.objectStore(GALLERY_STORE_NAME).put(record);
+    tx.oncomplete = () => resolve(record);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function galleryDbDeletePhoto(id) {
+  const db = await openGalleryDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(GALLERY_STORE_NAME, 'readwrite');
+    tx.objectStore(GALLERY_STORE_NAME).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function addPhotoRecordToClass(classKey, dataUrl, name = 'photo.jpg', source = 'local') {
+  const existing = await galleryDbGetByClass(classKey);
+  if (existing.length >= GALLERY_MAX_PHOTOS) {
+    throw new Error(`학급당 최대 ${GALLERY_MAX_PHOTOS}장까지 저장할 수 있습니다.`);
+  }
+  const record = {
+    id: `ph_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    classKey,
+    dataUrl,
+    name: String(name || 'photo.jpg').slice(0, 80),
+    source,
+    createdAt: Date.now()
+  };
+  await galleryDbPutPhoto(record);
+  return record;
+}
+
+function compressImageFileToDataUrl(file, maxDim = 1280, quality = 0.81) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('파일 읽기 실패'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('이미지 디코딩 실패'));
+      img.onload = () => {
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, w);
+        canvas.height = Math.max(1, h);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        try {
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          resolve(dataUrl);
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+// --- E2EE Helpers (AES-GCM 128 when crypto.subtle available; XOR fallback on plain HTTP LAN) ---
+function bytesToBase64Url(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlToBytes(str) {
+  const pad = '='.repeat((4 - (str.length % 4)) % 4);
+  const b64 = (str + pad).replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function generateGalleryRandomKey() {
+  const raw = new Uint8Array(16);
+  if (window.crypto && window.crypto.getRandomValues) {
+    window.crypto.getRandomValues(raw);
+  } else {
+    for (let i = 0; i < raw.length; i++) raw[i] = Math.floor(Math.random() * 256);
+  }
+  return bytesToBase64Url(raw);
+}
+
+async function encryptGalleryText(plainText, keyB64) {
+  const keyBytes = base64UrlToBytes(keyB64);
+  const plainBytes = new TextEncoder().encode(plainText);
+  if (window.crypto && window.crypto.subtle) {
+    const iv = new Uint8Array(12);
+    window.crypto.getRandomValues(iv);
+    const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['encrypt']);
+    const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plainBytes);
+    return {
+      mode: 'gcm',
+      iv: bytesToBase64Url(iv),
+      ct: bytesToBase64Url(new Uint8Array(cipherBuf))
+    };
+  }
+  // Fallback for non-secure HTTP LAN origins where crypto.subtle is unavailable
+  const out = new Uint8Array(plainBytes.length);
+  for (let i = 0; i < plainBytes.length; i++) out[i] = plainBytes[i] ^ keyBytes[i % keyBytes.length];
+  return { mode: 'xor', iv: '', ct: bytesToBase64Url(out) };
+}
+
+async function decryptGalleryText(payload, keyB64) {
+  const keyBytes = base64UrlToBytes(keyB64);
+  const ctBytes = base64UrlToBytes(payload.ct);
+  if (payload.mode === 'gcm' && window.crypto && window.crypto.subtle) {
+    const ivBytes = base64UrlToBytes(payload.iv);
+    const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['decrypt']);
+    const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ivBytes }, key, ctBytes);
+    return new TextDecoder().decode(plainBuf);
+  }
+  if (payload.mode === 'xor') {
+    const out = new Uint8Array(ctBytes.length);
+    for (let i = 0; i < ctBytes.length; i++) out[i] = ctBytes[i] ^ keyBytes[i % keyBytes.length];
+    return new TextDecoder().decode(out);
+  }
+  throw new Error('지원하지 않는 암호화 형식입니다.');
+}
+
+// --- Carousel Rendering & Controls ---
+function updateGalleryTrackPosition(animate = true) {
+  const track = document.getElementById('gallery-track');
+  const stage = document.getElementById('gallery-stage');
+  const badge = document.getElementById('gallery-count-badge');
+  const dotsWrap = document.getElementById('gallery-dots');
+  const prevBtn = document.getElementById('btn-gallery-prev');
+  const nextBtn = document.getElementById('btn-gallery-next');
+  if (!track || !stage) return;
+
+  const total = galleryPhotos.length;
+  if (total === 0) return;
+
+  if (galleryCurrentIndex < 0) galleryCurrentIndex = 0;
+  if (galleryCurrentIndex >= total) galleryCurrentIndex = total - 1;
+
+  track.classList.toggle('is-snapping', animate);
+  track.style.transform = `translate3d(${-galleryCurrentIndex * 100}%, 0, 0)`;
+
+  if (badge) {
+    badge.textContent = `${galleryCurrentIndex + 1} / ${total}`;
+    badge.classList.remove('hidden');
+  }
+  if (prevBtn) prevBtn.classList.toggle('hidden', total <= 1);
+  if (nextBtn) nextBtn.classList.toggle('hidden', total <= 1);
+
+  if (dotsWrap) {
+    dotsWrap.classList.toggle('hidden', total <= 1);
+    const dotBtns = dotsWrap.querySelectorAll('.gallery-dot');
+    dotBtns.forEach((d, i) => d.classList.toggle('active', i === galleryCurrentIndex));
+  }
+
+  // 라이트박스 열려 있으면 동기화
+  const lb = document.getElementById('modal-gallery-lightbox');
+  if (lb && !lb.classList.contains('hidden')) {
+    syncGalleryLightboxUI();
+  }
+}
+
+function syncGalleryLightboxUI() {
+  const img = document.getElementById('gallery-lightbox-img');
+  const counter = document.getElementById('gallery-lightbox-counter');
+  const prev = document.getElementById('btn-lightbox-prev');
+  const next = document.getElementById('btn-lightbox-next');
+  const total = galleryPhotos.length;
+  if (!img || total === 0) {
+    closeModal('modal-gallery-lightbox');
+    return;
+  }
+  const photo = galleryPhotos[galleryCurrentIndex] || galleryPhotos[0];
+  img.src = photo.dataUrl;
+  img.alt = photo.name || '학급 사진';
+  if (counter) counter.textContent = `${galleryCurrentIndex + 1} / ${total}`;
+  if (prev) prev.classList.toggle('hidden', total <= 1);
+  if (next) next.classList.toggle('hidden', total <= 1);
+}
+
+function goGallerySlide(deltaOrIndex, isAbsolute = false) {
+  const total = galleryPhotos.length;
+  if (total <= 1) return;
+  if (isAbsolute) {
+    galleryCurrentIndex = Math.max(0, Math.min(total - 1, deltaOrIndex));
+  } else {
+    galleryCurrentIndex = (galleryCurrentIndex + deltaOrIndex + total) % total;
+  }
+  updateGalleryTrackPosition(true);
+}
+
+async function renderClassGalleryWidget() {
+  const emptyEl = document.getElementById('gallery-empty-state');
+  const stageEl = document.getElementById('gallery-stage');
+  const trackEl = document.getElementById('gallery-track');
+  const badgeEl = document.getElementById('gallery-count-badge');
+  const dotsEl = document.getElementById('gallery-dots');
+  if (!emptyEl || !stageEl || !trackEl) return;
+
+  try {
+    galleryPhotos = await galleryDbGetByClass(getGalleryClassKey());
+  } catch (err) {
+    console.warn('[ClassGallery] IndexedDB load error:', err);
+    galleryPhotos = [];
+  }
+
+  const total = galleryPhotos.length;
+  if (total === 0) {
+    emptyEl.classList.remove('hidden');
+    stageEl.classList.add('hidden');
+    if (badgeEl) badgeEl.classList.add('hidden');
+    trackEl.innerHTML = '';
+    if (dotsEl) dotsEl.innerHTML = '';
+    return;
+  }
+
+  if (galleryCurrentIndex >= total) galleryCurrentIndex = total - 1;
+  if (galleryCurrentIndex < 0) galleryCurrentIndex = 0;
+
+  emptyEl.classList.add('hidden');
+  stageEl.classList.remove('hidden');
+  stageEl.classList.toggle('fit-contain', galleryFitContain);
+
+  trackEl.innerHTML = galleryPhotos.map((p, idx) => `
+    <div class="gallery-slide" data-slide-idx="${idx}">
+      <img src="${p.dataUrl}" alt="${escapeWidgetHtml(p.name || '학급 사진')}" draggable="false">
+    </div>
+  `).join('');
+
+  if (dotsEl) {
+    dotsEl.innerHTML = galleryPhotos.map((_, idx) => `
+      <button type="button" class="gallery-dot ${idx === galleryCurrentIndex ? 'active' : ''}" data-dot-idx="${idx}" aria-label="${idx + 1}번 사진 보기"></button>
+    `).join('');
+  }
+
+  updateGalleryTrackPosition(false);
+  if (window.lucide) lucide.createIcons();
+}
+
+async function handleGalleryLocalFilesSelected(fileList) {
+  const files = Array.from(fileList || []).filter(f => f && f.type && f.type.startsWith('image/'));
+  if (files.length === 0) return;
+
+  const classKey = getGalleryClassKey();
+  let added = 0;
+  for (const file of files) {
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 1280, 0.81);
+      await addPhotoRecordToClass(classKey, dataUrl, file.name, 'local');
+      added++;
+    } catch (err) {
+      showToast(err.message || '사진 추가 중 오류가 발생했습니다.');
+      break;
+    }
+  }
+  if (added > 0) {
+    await renderClassGalleryWidget();
+    galleryCurrentIndex = Math.max(0, galleryPhotos.length - 1);
+    updateGalleryTrackPosition(true);
+    showToast(`사진 ${added}장이 추가되었습니다!`);
+  }
+}
+
+async function deleteCurrentGalleryPhoto() {
+  if (galleryPhotos.length === 0) return;
+  const target = galleryPhotos[galleryCurrentIndex];
+  if (!target) return;
+  try {
+    await galleryDbDeletePhoto(target.id);
+    await renderClassGalleryWidget();
+    showToast('사진이 삭제되었습니다.');
+  } catch (err) {
+    showToast('사진 삭제에 실패했습니다.');
+  }
+}
+
+function bindGallerySwipeGestures() {
+  if (gallerySwipeBound) return;
+  const stage = document.getElementById('gallery-stage');
+  const track = document.getElementById('gallery-track');
+  if (!stage || !track) return;
+  gallerySwipeBound = true;
+
+  let startX = 0;
+  let startY = 0;
+  let dx = 0;
+  let dragging = false;
+  let pointerId = null;
+  let longPressTimer = null;
+  let longPressTriggered = false;
+
+  const clearLongPress = () => {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  };
+
+  stage.addEventListener('contextmenu', (e) => {
+    if (galleryPhotos.length > 0 && !e.target.closest('button')) {
+      e.preventDefault();
+    }
+  });
+
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (galleryPhotos.length === 0) return;
+
+    startX = e.clientX;
+    startY = e.clientY;
+    dx = 0;
+    pointerId = e.pointerId;
+    longPressTriggered = false;
+    dragging = galleryPhotos.length > 1;
+
+    if (dragging) {
+      stage.classList.add('is-dragging');
+      track.classList.remove('is-snapping');
+    }
+    try { stage.setPointerCapture(pointerId); } catch (_) {}
+
+    clearLongPress();
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null;
+      longPressTriggered = true;
+      dragging = false;
+      stage.classList.remove('is-dragging');
+      try { if (pointerId !== null) stage.releasePointerCapture(pointerId); } catch (_) {}
+      pointerId = null;
+      dx = 0;
+      updateGalleryTrackPosition(true);
+      try { navigator.vibrate?.(20); } catch (_) {}
+      openGalleryCropModal();
+    }, 500);
+  });
+
+  stage.addEventListener('pointermove', (e) => {
+    if (pointerId === null || e.pointerId !== pointerId) return;
+    dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (Math.hypot(dx, dy) > 10) {
+      clearLongPress();
+    }
+    if (!dragging || longPressTriggered) return;
+    if (Math.abs(dy) > Math.abs(dx) && Math.abs(dx) < 12) return;
+    const width = Math.max(1, stage.clientWidth);
+    const pctOffset = (dx / width) * 100;
+    const resistance = (galleryCurrentIndex === 0 && dx > 0) || (galleryCurrentIndex === galleryPhotos.length - 1 && dx < 0) ? 0.35 : 1;
+    track.style.transform = `translate3d(${-galleryCurrentIndex * 100 + pctOffset * resistance}%, 0, 0)`;
+  });
+
+  const endDrag = () => {
+    clearLongPress();
+    if (pointerId !== null) {
+      try { stage.releasePointerCapture(pointerId); } catch (_) {}
+      pointerId = null;
+    }
+    if (longPressTriggered) {
+      longPressTriggered = false;
+      dx = 0;
+      return;
+    }
+    if (!dragging) return;
+    dragging = false;
+    stage.classList.remove('is-dragging');
+
+    const threshold = Math.max(40, stage.clientWidth * 0.16);
+    if (dx <= -threshold && galleryCurrentIndex < galleryPhotos.length - 1) {
+      galleryCurrentIndex++;
+    } else if (dx >= threshold && galleryCurrentIndex > 0) {
+      galleryCurrentIndex--;
+    }
+    dx = 0;
+    updateGalleryTrackPosition(true);
+  };
+
+  stage.addEventListener('pointerup', endDrag);
+  stage.addEventListener('pointercancel', endDrag);
+
+  // 라이트박스 이미지에서도 길게 눌러 자르기 가능
+  const lbImg = document.getElementById('gallery-lightbox-img');
+  if (lbImg) {
+    let lbTimer = null;
+    let lbStartX = 0;
+    let lbStartY = 0;
+    const clearLb = () => {
+      if (lbTimer) { clearTimeout(lbTimer); lbTimer = null; }
+    };
+    lbImg.addEventListener('contextmenu', (e) => {
+      if (galleryPhotos.length > 0) e.preventDefault();
+    });
+    lbImg.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (galleryPhotos.length === 0) return;
+      lbStartX = e.clientX;
+      lbStartY = e.clientY;
+      clearLb();
+      lbTimer = setTimeout(() => {
+        lbTimer = null;
+        try { navigator.vibrate?.(20); } catch (_) {}
+        openGalleryCropModal();
+      }, 500);
+    });
+    lbImg.addEventListener('pointermove', (e) => {
+      if (lbTimer && Math.hypot(e.clientX - lbStartX, e.clientY - lbStartY) > 10) clearLb();
+    });
+    lbImg.addEventListener('pointerup', clearLb);
+    lbImg.addEventListener('pointercancel', clearLb);
+  }
+}
+
+// --- Photo Long-Press Cropper ---
+const galleryCropState = {
+  photo: null,
+  imgW: 0,
+  imgH: 0,
+  x: 0,
+  y: 0,
+  w: 0,
+  h: 0,
+  ratio: null
+};
+let galleryCropBound = false;
+
+function renderGalleryCropBox() {
+  const box = document.getElementById('gallery-crop-box');
+  const img = document.getElementById('gallery-crop-img');
+  const dims = document.getElementById('gallery-crop-dims');
+  if (!box || !img) return;
+  box.style.left = `${galleryCropState.x}px`;
+  box.style.top = `${galleryCropState.y}px`;
+  box.style.width = `${galleryCropState.w}px`;
+  box.style.height = `${galleryCropState.h}px`;
+
+  if (dims && galleryCropState.imgW > 0 && galleryCropState.imgH > 0 && img.naturalWidth > 0) {
+    const sx = img.naturalWidth / galleryCropState.imgW;
+    const sy = img.naturalHeight / galleryCropState.imgH;
+    const outW = Math.max(1, Math.round(galleryCropState.w * sx));
+    const outH = Math.max(1, Math.round(galleryCropState.h * sy));
+    dims.textContent = `${outW} × ${outH} px`;
+  }
+}
+
+function resetGalleryCropBox(fitRatio = null) {
+  const img = document.getElementById('gallery-crop-img');
+  if (!img) return;
+  const imgW = img.clientWidth;
+  const imgH = img.clientHeight;
+  if (imgW <= 0 || imgH <= 0) return;
+  galleryCropState.imgW = imgW;
+  galleryCropState.imgH = imgH;
+
+  if (fitRatio) {
+    const maxW = imgW * 0.9;
+    const maxH = imgH * 0.9;
+    let w = maxW;
+    let h = w / fitRatio;
+    if (h > maxH) {
+      h = maxH;
+      w = h * fitRatio;
+    }
+    galleryCropState.w = w;
+    galleryCropState.h = h;
+    galleryCropState.x = (imgW - w) / 2;
+    galleryCropState.y = (imgH - h) / 2;
+  } else {
+    galleryCropState.w = imgW * 0.8;
+    galleryCropState.h = imgH * 0.8;
+    galleryCropState.x = imgW * 0.1;
+    galleryCropState.y = imgH * 0.1;
+  }
+  renderGalleryCropBox();
+}
+
+function applyCropAspectRatio(ratioStr) {
+  let ratio = null;
+  if (ratioStr === '16:9') ratio = 16 / 9;
+  else if (ratioStr === '4:3') ratio = 4 / 3;
+  else if (ratioStr === '1:1') ratio = 1;
+  galleryCropState.ratio = ratio;
+
+  document.querySelectorAll('.gallery-crop-ratio-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.ratio === ratioStr);
+  });
+
+  if (ratio) {
+    resetGalleryCropBox(ratio);
+  }
+}
+
+function openGalleryCropModal() {
+  if (galleryPhotos.length === 0) return;
+  const photo = galleryPhotos[galleryCurrentIndex];
+  const img = document.getElementById('gallery-crop-img');
+  if (!photo || !img) return;
+
+  galleryCropState.photo = photo;
+  galleryCropState.ratio = null;
+  document.querySelectorAll('.gallery-crop-ratio-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.ratio === 'free');
+  });
+
+  const dims = document.getElementById('gallery-crop-dims');
+  if (dims) dims.textContent = '- × - px';
+
+  openModal('modal-gallery-crop');
+  if (window.lucide) lucide.createIcons();
+
+  const initLayout = () => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => resetGalleryCropBox(null));
+    });
+  };
+
+  img.onload = initLayout;
+  if (img.src !== photo.dataUrl) {
+    img.src = photo.dataUrl;
+  } else if (img.complete && img.naturalWidth > 0) {
+    initLayout();
+  }
+}
+
+async function applyGalleryCropSave() {
+  const photo = galleryCropState.photo;
+  const img = document.getElementById('gallery-crop-img');
+  if (!photo || !img || img.clientWidth <= 0 || img.clientHeight <= 0 || img.naturalWidth <= 0) {
+    showToast('자르기 영역을 불러오지 못했습니다.');
+    return;
+  }
+
+  const sx = img.naturalWidth / img.clientWidth;
+  const sy = img.naturalHeight / img.clientHeight;
+  const srcX = Math.max(0, Math.min(img.naturalWidth - 1, Math.round(galleryCropState.x * sx)));
+  const srcY = Math.max(0, Math.min(img.naturalHeight - 1, Math.round(galleryCropState.y * sy)));
+  const srcW = Math.max(1, Math.min(img.naturalWidth - srcX, Math.round(galleryCropState.w * sx)));
+  const srcH = Math.max(1, Math.min(img.naturalHeight - srcY, Math.round(galleryCropState.h * sy)));
+
+  const maxDim = 1280;
+  let dstW = srcW;
+  let dstH = srcH;
+  if (dstW > maxDim || dstH > maxDim) {
+    if (dstW >= dstH) {
+      dstH = Math.max(1, Math.round((dstH * maxDim) / dstW));
+      dstW = maxDim;
+    } else {
+      dstW = Math.max(1, Math.round((dstW * maxDim) / dstH));
+      dstH = maxDim;
+    }
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = dstW;
+  canvas.height = dstH;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, dstW, dstH);
+  ctx.drawImage(img, srcX, srcY, srcW, srcH, 0, 0, dstW, dstH);
+
+  try {
+    const newDataUrl = canvas.toDataURL('image/jpeg', 0.86);
+    const updated = { ...photo, dataUrl: newDataUrl };
+    await galleryDbPutPhoto(updated);
+    closeModal('modal-gallery-crop');
+    galleryCropState.photo = null;
+    await renderClassGalleryWidget();
+    const lb = document.getElementById('modal-gallery-lightbox');
+    if (lb && !lb.classList.contains('hidden')) {
+      syncGalleryLightboxUI();
+    }
+    showToast('사진 자르기가 저장되었습니다.');
+  } catch (err) {
+    showToast('사진 저장 중 오류가 발생했습니다.');
+  }
+}
+
+function initGalleryCropModal() {
+  if (galleryCropBound) return;
+  galleryCropBound = true;
+
+  const closeCrop = () => {
+    closeModal('modal-gallery-crop');
+    galleryCropState.photo = null;
+  };
+  document.getElementById('btn-close-gallery-crop')?.addEventListener('click', closeCrop);
+  document.getElementById('btn-cancel-gallery-crop')?.addEventListener('click', closeCrop);
+  document.getElementById('btn-apply-gallery-crop')?.addEventListener('click', applyGalleryCropSave);
+  document.getElementById('btn-gallery-crop-reset')?.addEventListener('click', () => {
+    resetGalleryCropBox(galleryCropState.ratio);
+  });
+
+  document.getElementById('gallery-crop-ratios')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.gallery-crop-ratio-btn');
+    if (btn && btn.dataset.ratio) {
+      applyCropAspectRatio(btn.dataset.ratio);
+    }
+  });
+
+  const box = document.getElementById('gallery-crop-box');
+  if (!box) return;
+
+  const MIN_CROP_PX = 44;
+  let dragMode = null;
+  let dragPointerId = null;
+  let startClientX = 0;
+  let startClientY = 0;
+  let startBox = null;
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  box.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const handleEl = e.target.closest('.crop-handle');
+    dragMode = handleEl ? handleEl.dataset.handle : 'move';
+    dragPointerId = e.pointerId;
+    startClientX = e.clientX;
+    startClientY = e.clientY;
+    startBox = {
+      x: galleryCropState.x,
+      y: galleryCropState.y,
+      w: galleryCropState.w,
+      h: galleryCropState.h
+    };
+    try { box.setPointerCapture(dragPointerId); } catch (_) {}
+  });
+
+  box.addEventListener('pointermove', (e) => {
+    if (!dragMode || e.pointerId !== dragPointerId || !startBox) return;
+    const dx = e.clientX - startClientX;
+    const dy = e.clientY - startClientY;
+    const imgW = galleryCropState.imgW;
+    const imgH = galleryCropState.imgH;
+
+    if (dragMode === 'move') {
+      galleryCropState.x = clamp(startBox.x + dx, 0, Math.max(0, imgW - startBox.w));
+      galleryCropState.y = clamp(startBox.y + dy, 0, Math.max(0, imgH - startBox.h));
+      renderGalleryCropBox();
+      return;
+    }
+
+    const isEast = dragMode === 'se' || dragMode === 'ne';
+    const isSouth = dragMode === 'se' || dragMode === 'sw';
+    const anchorX = isEast ? startBox.x : (startBox.x + startBox.w);
+    const anchorY = isSouth ? startBox.y : (startBox.y + startBox.h);
+    const maxW = isEast ? (imgW - anchorX) : anchorX;
+    const maxH = isSouth ? (imgH - anchorY) : anchorY;
+
+    const movingX = (isEast ? (startBox.x + startBox.w) : startBox.x) + dx;
+    const movingY = (isSouth ? (startBox.y + startBox.h) : startBox.y) + dy;
+    const rawW = isEast ? (movingX - anchorX) : (anchorX - movingX);
+    const rawH = isSouth ? (movingY - anchorY) : (anchorY - movingY);
+
+    const ratio = galleryCropState.ratio;
+    let newW;
+    let newH;
+    if (ratio) {
+      const capW = Math.min(maxW, maxH * ratio);
+      const minDim = Math.min(MIN_CROP_PX, maxW, maxH);
+      const floorW = Math.min(capW, Math.max(minDim, minDim * ratio));
+      const candW = Math.max(rawW, rawH * ratio);
+      newW = clamp(candW, floorW, capW);
+      newH = newW / ratio;
+    } else {
+      newW = clamp(rawW, Math.min(MIN_CROP_PX, maxW), maxW);
+      newH = clamp(rawH, Math.min(MIN_CROP_PX, maxH), maxH);
+    }
+
+    galleryCropState.w = newW;
+    galleryCropState.h = newH;
+    galleryCropState.x = isEast ? anchorX : (anchorX - newW);
+    galleryCropState.y = isSouth ? anchorY : (anchorY - newH);
+    renderGalleryCropBox();
+  });
+
+  const endCropDrag = () => {
+    if (!dragMode) return;
+    dragMode = null;
+    startBox = null;
+    if (dragPointerId !== null) {
+      try { box.releasePointerCapture(dragPointerId); } catch (_) {}
+      dragPointerId = null;
+    }
+  };
+  box.addEventListener('pointerup', endCropDrag);
+  box.addEventListener('pointercancel', endCropDrag);
+
+  window.addEventListener('resize', () => {
+    const modal = document.getElementById('modal-gallery-crop');
+    if (modal && !modal.classList.contains('hidden') && galleryCropState.imgW > 0) {
+      resetGalleryCropBox(galleryCropState.ratio);
+    }
+  });
+}
+
+// --- QR Code Receiver Session (MQTT WSS + BroadcastChannel) ---
+function setGalleryQrStatus(text, tone = 'amber') {
+  const el = document.getElementById('gallery-qr-status');
+  if (!el) return;
+  const styles = {
+    emerald: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-800/60',
+    amber: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200/70 dark:border-amber-800/60',
+    rose: 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200/70 dark:border-rose-800/60'
+  };
+  const dots = {
+    emerald: 'bg-emerald-500',
+    amber: 'bg-amber-500 animate-pulse',
+    rose: 'bg-rose-500'
+  };
+  el.className = `inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1 rounded-full border ${styles[tone] || styles.amber}`;
+  el.innerHTML = `<span class="w-2 h-2 rounded-full ${dots[tone] || dots.amber}"></span><span>${escapeWidgetHtml(text)}</span>`;
+}
+
+function stopGalleryQrSession() {
+  if (!galleryQrSession) return;
+  try { galleryQrSession.mqttClient?.end(true); } catch (_) {}
+  try { galleryQrSession.bc?.close(); } catch (_) {}
+  if (galleryQrSession.fallbackTimer) clearTimeout(galleryQrSession.fallbackTimer);
+  galleryQrSession = null;
+}
+
+function sendGalleryAck(session, ackMsg) {
+  const raw = JSON.stringify(ackMsg);
+  try { session.bc?.postMessage(raw); } catch (_) {}
+  try {
+    if (session.mqttClient && session.mqttClient.connected) {
+      session.mqttClient.publish(`kumho_sm_photo_v1/${session.roomId}/rx`, raw, { qos: 0 });
+    }
+  } catch (_) {}
+}
+
+async function handleGalleryIncomingPacket(session, rawMessage) {
+  let msg;
+  try {
+    msg = typeof rawMessage === 'string' ? JSON.parse(rawMessage) : rawMessage;
+  } catch (_) {
+    return;
+  }
+  if (!msg || !msg.type) return;
+
+  if (msg.type === 'photo_chunk') {
+    const pid = String(msg.photoId || '');
+    const total = Number(msg.total || 0);
+    const seq = Number(msg.seq || 0);
+    if (!pid || total <= 0 || seq < 0 || seq >= total) return;
+    if (session.seenPhotoIds.has(pid)) {
+      sendGalleryAck(session, { type: 'photo_ack', photoId: pid, ok: true });
+      return;
+    }
+
+    let entry = session.chunkBuffers.get(pid);
+    if (!entry) {
+      entry = {
+        total,
+        chunks: new Array(total),
+        received: 0,
+        name: msg.name || 'qr_photo.jpg',
+        mode: msg.mode || 'gcm',
+        iv: msg.iv || ''
+      };
+      session.chunkBuffers.set(pid, entry);
+    }
+    if (entry.chunks[seq] === undefined) {
+      entry.chunks[seq] = String(msg.data || '');
+      entry.received++;
+    }
+
+    if (entry.received >= entry.total) {
+      session.chunkBuffers.delete(pid);
+      session.seenPhotoIds.add(pid);
+      try {
+        const ct = entry.chunks.join('');
+        const dataUrl = await decryptGalleryText({ mode: entry.mode, iv: entry.iv, ct }, session.keyB64);
+        await addPhotoRecordToClass(getGalleryClassKey(), dataUrl, entry.name, 'qr');
+        session.receivedCount++;
+        const cntEl = document.getElementById('gallery-qr-received-count');
+        if (cntEl) cntEl.textContent = String(session.receivedCount);
+        setGalleryQrStatus(`사진 수신 완료 (${session.receivedCount}장)`, 'emerald');
+        await renderClassGalleryWidget();
+        galleryCurrentIndex = Math.max(0, galleryPhotos.length - 1);
+        updateGalleryTrackPosition(true);
+        showToast(`스마트폰 사진이 도착했습니다! (${session.receivedCount}장)`);
+        sendGalleryAck(session, { type: 'photo_ack', photoId: pid, ok: true });
+      } catch (err) {
+        console.warn('[ClassGallery] Incoming photo decrypt/save failed:', err);
+        setGalleryQrStatus('수신 복호화 오류 발생', 'rose');
+        sendGalleryAck(session, { type: 'photo_ack', photoId: pid, ok: false, error: err.message });
+      }
+    }
+  }
+}
+
+function buildGalleryUploadUrl(roomId, brokerIdx, keyB64) {
+  const baseUrl = window.location.href.split('#')[0].split('?')[0];
+  return `${baseUrl}?photo_room=${encodeURIComponent(roomId)}&b=${brokerIdx}#k=${encodeURIComponent(keyB64)}`;
+}
+
+async function renderQrSvgToWrap(url) {
+  const wrap = document.getElementById('gallery-qr-svg-wrap');
+  if (!wrap) return;
+  try {
+    await loadExternalScriptOnce(GALLERY_CDN_QR);
+    if (typeof window.qrcode !== 'function') throw new Error('qrcode library missing');
+    const qr = window.qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    wrap.innerHTML = qr.createSvgTag(4, 2);
+  } catch (err) {
+    wrap.innerHTML = `<div class="text-xs text-rose-500 font-bold px-3 py-6 text-center">QR 코드를 생성하지 못했습니다.<br>[QR 재발급] 또는 [링크 복사]를 이용하세요.</div>`;
+  }
+}
+
+function connectReceiverMqttBroker(session, brokerIdx) {
+  if (galleryQrSession !== session) return;
+  const brokerUrl = GALLERY_MQTT_BROKERS[brokerIdx];
+  if (!brokerUrl || typeof window.mqtt === 'undefined') return;
+
+  try { session.mqttClient?.end(true); } catch (_) {}
+  if (session.fallbackTimer) clearTimeout(session.fallbackTimer);
+
+  session.brokerIdx = brokerIdx;
+  const client = window.mqtt.connect(brokerUrl, {
+    clientId: `kumho_rx_${session.roomId}_${Math.random().toString(36).slice(2, 6)}`,
+    clean: true,
+    reconnectPeriod: 0,
+    connectTimeout: 5500
+  });
+  session.mqttClient = client;
+
+  let connectedOnce = false;
+  if (brokerIdx === 0 && GALLERY_MQTT_BROKERS.length > 1) {
+    session.fallbackTimer = setTimeout(() => {
+      if (!connectedOnce && galleryQrSession === session) {
+        connectReceiverMqttBroker(session, 1);
+      }
+    }, 5500);
+  }
+
+  client.on('connect', () => {
+    connectedOnce = true;
+    if (session.fallbackTimer) clearTimeout(session.fallbackTimer);
+    if (galleryQrSession !== session) {
+      try { client.end(true); } catch (_) {}
+      return;
+    }
+    client.subscribe(`kumho_sm_photo_v1/${session.roomId}/tx`, { qos: 0 }, (err) => {
+      if (!err && galleryQrSession === session) {
+        session.uploadUrl = buildGalleryUploadUrl(session.roomId, brokerIdx, session.keyB64);
+        renderQrSvgToWrap(session.uploadUrl);
+        setGalleryQrStatus('스캔 대기 중 (실시간 연결됨)', 'emerald');
+      }
+    });
+  });
+
+  client.on('message', (_topic, payload) => {
+    if (galleryQrSession !== session) return;
+    try {
+      handleGalleryIncomingPacket(session, payload.toString());
+    } catch (_) {}
+  });
+
+  client.on('error', () => {
+    if (!connectedOnce && galleryQrSession === session) {
+      if (brokerIdx === 0 && GALLERY_MQTT_BROKERS.length > 1) {
+        connectReceiverMqttBroker(session, 1);
+      } else {
+        setGalleryQrStatus('연결이 지연되고 있습니다. 잠시 후 QR 재발급을 눌러주세요', 'rose');
+      }
+    }
+  });
+}
+
+async function startGalleryQrSession() {
+  stopGalleryQrSession();
+  openModal('modal-gallery-qr');
+  if (window.lucide) lucide.createIcons();
+
+  const cntEl = document.getElementById('gallery-qr-received-count');
+  if (cntEl) cntEl.textContent = '0';
+  setGalleryQrStatus('연결 준비 중...', 'amber');
+
+  const roomId = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+  const keyB64 = generateGalleryRandomKey();
+  const uploadUrl = buildGalleryUploadUrl(roomId, 0, keyB64);
+
+  const session = {
+    roomId,
+    keyB64,
+    brokerIdx: 0,
+    mqttClient: null,
+    bc: null,
+    fallbackTimer: null,
+    receivedCount: 0,
+    seenPhotoIds: new Set(),
+    chunkBuffers: new Map(),
+    uploadUrl
+  };
+  galleryQrSession = session;
+
+  // Same-browser tab channel (instant local testing & zero-latency fallback)
+  try {
+    const bc = new BroadcastChannel(`kumho_photo_room_${roomId}`);
+    session.bc = bc;
+    bc.onmessage = (e) => {
+      if (galleryQrSession === session) handleGalleryIncomingPacket(session, e.data);
+    };
+  } catch (_) {}
+
+  // Generate QR immediately so user doesn't wait for MQTT
+  renderQrSvgToWrap(uploadUrl);
+
+  // Lazy-load MQTT client and connect
+  try {
+    await loadExternalScriptOnce(GALLERY_CDN_MQTT);
+    if (galleryQrSession === session) {
+      connectReceiverMqttBroker(session, 0);
+    }
+  } catch (err) {
+    if (galleryQrSession === session) {
+      setGalleryQrStatus('인터넷 연결을 확인한 뒤 QR 재발급을 눌러주세요', 'rose');
+    }
+  }
+}
+
+function initClassGalleryWidget() {
+  bindGallerySwipeGestures();
+  initGalleryCropModal();
+
+  const fileInput = document.getElementById('input-gallery-local-files');
+  const triggerLocalPick = () => fileInput?.click();
+
+  document.getElementById('btn-gallery-local-add')?.addEventListener('click', triggerLocalPick);
+  document.getElementById('btn-gallery-empty-local')?.addEventListener('click', triggerLocalPick);
+  fileInput?.addEventListener('change', async (e) => {
+    await handleGalleryLocalFilesSelected(e.target.files);
+    e.target.value = '';
+  });
+
+  document.getElementById('btn-gallery-qr-open')?.addEventListener('click', startGalleryQrSession);
+  document.getElementById('btn-gallery-empty-qr')?.addEventListener('click', startGalleryQrSession);
+
+  document.getElementById('btn-close-gallery-qr')?.addEventListener('click', () => {
+    closeModal('modal-gallery-qr');
+    stopGalleryQrSession();
+  });
+  document.getElementById('btn-gallery-qr-refresh')?.addEventListener('click', startGalleryQrSession);
+  document.getElementById('btn-gallery-qr-copy')?.addEventListener('click', async () => {
+    const url = galleryQrSession?.uploadUrl;
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('업로드 링크가 복사되었습니다.');
+    } catch (_) {
+      showToast('링크 복사에 실패했습니다.');
+    }
+  });
+
+  document.getElementById('btn-gallery-prev')?.addEventListener('click', () => goGallerySlide(-1));
+  document.getElementById('btn-gallery-next')?.addEventListener('click', () => goGallerySlide(1));
+  document.getElementById('gallery-dots')?.addEventListener('click', (e) => {
+    const dot = e.target.closest('.gallery-dot');
+    if (dot && dot.dataset.dotIdx !== undefined) {
+      goGallerySlide(parseInt(dot.dataset.dotIdx, 10), true);
+    }
+  });
+
+  document.getElementById('btn-gallery-fit-toggle')?.addEventListener('click', () => {
+    galleryFitContain = !galleryFitContain;
+    const stage = document.getElementById('gallery-stage');
+    if (stage) stage.classList.toggle('fit-contain', galleryFitContain);
+    const btn = document.getElementById('btn-gallery-fit-toggle');
+    if (btn) btn.title = galleryFitContain ? '화면에 꽉 채우기' : '원본 비율로 보기';
+    showToast(galleryFitContain ? '원본 비율 보기 모드로 전환했습니다.' : '채우기 모드로 전환했습니다.');
+  });
+
+  document.getElementById('btn-gallery-delete-current')?.addEventListener('click', deleteCurrentGalleryPhoto);
+
+  document.getElementById('btn-gallery-lightbox')?.addEventListener('click', () => {
+    if (galleryPhotos.length === 0) return;
+    syncGalleryLightboxUI();
+    openModal('modal-gallery-lightbox');
+  });
+  document.getElementById('btn-close-gallery-lightbox')?.addEventListener('click', () => closeModal('modal-gallery-lightbox'));
+  document.getElementById('btn-lightbox-prev')?.addEventListener('click', () => {
+    goGallerySlide(-1);
+    syncGalleryLightboxUI();
+  });
+  document.getElementById('btn-lightbox-next')?.addEventListener('click', () => {
+    goGallerySlide(1);
+    syncGalleryLightboxUI();
+  });
+
+  renderClassGalleryWidget();
+}
+
+// --- Smartphone Standalone Uploader Mode (?photo_room=...) ---
+async function initMobilePhotoUploaderMode(roomId) {
+  const screen = document.getElementById('photo-mobile-uploader-screen');
+  if (!screen) return;
+
+  // Hide main portal chrome for a fast, focused mobile uploader UI
+  Array.from(document.body.children).forEach(el => {
+    if (el.id !== 'photo-mobile-uploader-screen' && el.id !== 'toast' && el.tagName !== 'SCRIPT') {
+      el.classList.add('hidden');
+    }
+  });
+  screen.classList.remove('hidden');
+  document.title = '우리반 사진첩 업로드 | 금호고 스쿨메이트';
+  if (window.lucide) lucide.createIcons();
+
+  const params = new URLSearchParams(window.location.search);
+  const initialBrokerIdx = Math.max(0, Math.min(GALLERY_MQTT_BROKERS.length - 1, parseInt(params.get('b') || '0', 10) || 0));
+  const hashParams = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+  const keyB64 = hashParams.get('k') || '';
+
+  const statusEl = document.getElementById('mobile-up-status');
+  const setStatus = (text, tone = 'amber') => {
+    if (!statusEl) return;
+    const cls = {
+      emerald: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70',
+      amber: 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/70',
+      rose: 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/70'
+    };
+    const dot = {
+      emerald: 'bg-emerald-500',
+      amber: 'bg-amber-500 animate-pulse',
+      rose: 'bg-rose-500'
+    };
+    statusEl.className = `inline-flex items-center gap-2 self-start text-xs font-bold px-3 py-1.5 rounded-full border ${cls[tone] || cls.amber}`;
+    statusEl.innerHTML = `<span class="w-2 h-2 rounded-full ${dot[tone] || dot.amber}"></span><span>${escapeWidgetHtml(text)}</span>`;
+  };
+
+  if (!keyB64) {
+    setStatus('유효하지 않은 QR 링크입니다 (암호화 키 누락)', 'rose');
+    return;
+  }
+
+  let bc = null;
+  let mqttClient = null;
+  let mqttConnected = false;
+  const ackWaiters = new Map();
+
+  const onIncomingAck = (raw) => {
+    try {
+      const msg = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (msg && msg.type === 'photo_ack' && msg.photoId && ackWaiters.has(msg.photoId)) {
+        const resolve = ackWaiters.get(msg.photoId);
+        ackWaiters.delete(msg.photoId);
+        resolve(msg);
+      }
+    } catch (_) {}
+  };
+
+  try {
+    bc = new BroadcastChannel(`kumho_photo_room_${roomId}`);
+    bc.onmessage = (e) => onIncomingAck(e.data);
+  } catch (_) {}
+
+  // Connect MQTT in parallel
+  const connectTxMqtt = async () => {
+    try {
+      await loadExternalScriptOnce(GALLERY_CDN_MQTT);
+      const brokerUrl = GALLERY_MQTT_BROKERS[initialBrokerIdx];
+      mqttClient = window.mqtt.connect(brokerUrl, {
+        clientId: `kumho_tx_${roomId}_${Math.random().toString(36).slice(2, 6)}`,
+        clean: true,
+        reconnectPeriod: 0,
+        connectTimeout: 6000
+      });
+      mqttClient.on('connect', () => {
+        mqttConnected = true;
+        mqttClient.subscribe(`kumho_sm_photo_v1/${roomId}/rx`, { qos: 0 });
+        setStatus('전자칠판과 실시간 연결됨', 'emerald');
+      });
+      mqttClient.on('message', (_topic, payload) => onIncomingAck(payload.toString()));
+      mqttClient.on('error', () => {
+        if (!bc) setStatus('외부 연결 오류 - 네트워크를 확인하세요', 'rose');
+      });
+    } catch (_) {
+      if (!bc) setStatus('전송 모듈 로드 실패 - 인터넷을 확인하세요', 'rose');
+    }
+  };
+  connectTxMqtt();
+
+  const sendPacket = (obj) => {
+    const raw = JSON.stringify(obj);
+    try { bc?.postMessage(raw); } catch (_) {}
+    try {
+      if (mqttClient && mqttConnected) {
+        mqttClient.publish(`kumho_sm_photo_v1/${roomId}/tx`, raw, { qos: 0 });
+      }
+    } catch (_) {}
+  };
+
+  const fileInput = document.getElementById('input-mobile-up-files');
+  const pickBtn = document.getElementById('btn-mobile-up-pick');
+  const previewGrid = document.getElementById('mobile-up-preview-grid');
+  const sendBtn = document.getElementById('btn-mobile-up-send');
+  const progWrap = document.getElementById('mobile-up-progress-wrap');
+  const progBar = document.getElementById('mobile-up-progress-bar');
+  const progText = document.getElementById('mobile-up-progress-text');
+
+  let selectedFiles = [];
+
+  const renderPreview = () => {
+    if (!previewGrid) return;
+    previewGrid.innerHTML = '';
+    selectedFiles.forEach((file, idx) => {
+      const url = URL.createObjectURL(file);
+      const wrap = document.createElement('div');
+      wrap.className = 'relative aspect-square rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-600';
+      wrap.innerHTML = `<img src="${url}" alt="선택 사진 ${idx + 1}" class="w-full h-full object-cover">`;
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-900/75 text-white text-[10px] font-black flex items-center justify-center cursor-pointer';
+      rm.textContent = '✕';
+      rm.addEventListener('click', () => {
+        selectedFiles.splice(idx, 1);
+        renderPreview();
+      });
+      wrap.appendChild(rm);
+      previewGrid.appendChild(wrap);
+    });
+    if (sendBtn) {
+      sendBtn.disabled = selectedFiles.length === 0;
+      sendBtn.textContent = selectedFiles.length > 0
+        ? `전자칠판으로 전송하기 (${selectedFiles.length}장)`
+        : '전자칠판으로 전송하기';
+    }
+  };
+
+  pickBtn?.addEventListener('click', () => fileInput?.click());
+  fileInput?.addEventListener('change', (e) => {
+    const picked = Array.from(e.target.files || []).filter(f => f && f.type.startsWith('image/'));
+    selectedFiles = selectedFiles.concat(picked).slice(0, 10);
+    e.target.value = '';
+    renderPreview();
+  });
+
+  sendBtn?.addEventListener('click', async () => {
+    if (selectedFiles.length === 0) return;
+    sendBtn.disabled = true;
+    pickBtn.disabled = true;
+    if (progWrap) {
+      progWrap.classList.remove('hidden');
+      progWrap.classList.add('flex');
+    }
+
+    let okCount = 0;
+    const totalFiles = selectedFiles.length;
+
+    for (let i = 0; i < totalFiles; i++) {
+      const file = selectedFiles[i];
+      if (progText) progText.textContent = `${i + 1} / ${totalFiles}장 압축 및 암호화 중...`;
+      if (progBar) progBar.style.width = `${Math.round(((i + 0.1) / totalFiles) * 100)}%`;
+
+      try {
+        const dataUrl = await compressImageFileToDataUrl(file, 1280, 0.80);
+        const enc = await encryptGalleryText(dataUrl, keyB64);
+        const ct = enc.ct;
+        const totalChunks = Math.max(1, Math.ceil(ct.length / GALLERY_CHUNK_SIZE));
+        const photoId = `m_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`;
+
+        const ackPromise = new Promise((resolve) => {
+          const timer = setTimeout(() => {
+            ackWaiters.delete(photoId);
+            resolve({ ok: true, timeout: true });
+          }, 5500);
+          ackWaiters.set(photoId, (ack) => {
+            clearTimeout(timer);
+            resolve(ack);
+          });
+        });
+
+        for (let seq = 0; seq < totalChunks; seq++) {
+          const chunkData = ct.slice(seq * GALLERY_CHUNK_SIZE, (seq + 1) * GALLERY_CHUNK_SIZE);
+          sendPacket({
+            type: 'photo_chunk',
+            photoId,
+            name: file.name || `photo_${i + 1}.jpg`,
+            mode: enc.mode,
+            iv: enc.iv,
+            seq,
+            total: totalChunks,
+            data: chunkData
+          });
+          if (progBar) {
+            const pct = Math.round(((i + (seq + 1) / totalChunks) / totalFiles) * 100);
+            progBar.style.width = `${pct}%`;
+          }
+          if (progText) progText.textContent = `${i + 1} / ${totalFiles}장 전송 중... (${seq + 1}/${totalChunks})`;
+          if (totalChunks > 1) await new Promise(r => setTimeout(r, 25));
+        }
+
+        const ack = await ackPromise;
+        if (ack && ack.ok !== false) okCount++;
+      } catch (err) {
+        console.warn('[MobileUploader] send failed:', err);
+      }
+    }
+
+    if (progBar) progBar.style.width = '100%';
+    if (progText) progText.textContent = `전송 완료! (${okCount} / ${totalFiles}장)`;
+    setStatus(`전송 완료 (${okCount}장)`, okCount > 0 ? 'emerald' : 'rose');
+    selectedFiles = [];
+    renderPreview();
+    pickBtn.disabled = false;
+    if (sendBtn) sendBtn.textContent = '추가 사진 전송하기';
+    showToast(`${okCount}장의 사진 전송을 마쳤습니다.`);
+  });
+}
+
 // 13. 앱 초기화 시작
 document.addEventListener('DOMContentLoaded', async () => {
+  const urlParams = new URLSearchParams(window.location.search);
+  const photoRoomId = urlParams.get('photo_room');
+  if (photoRoomId) {
+    loadPreferences();
+    initMobilePhotoUploaderMode(photoRoomId);
+    return;
+  }
+
   loadPreferences();
   detectAndApplySmartphoneMode();
   window.addEventListener('resize', detectAndApplySmartphoneMode);
@@ -5859,6 +7200,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   initDDayModal();
   initEventListeners();
   initAutonomousWidgets();
+  initClassGalleryWidget();
   initUpdateNoticeModal();
 
   state.timetableMonday = getMondayOfWeek(state.currentDate);

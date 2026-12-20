@@ -52,7 +52,7 @@
   <script src="https://unpkg.com/lucide@latest" defer onload="if(window.lucide)window.lucide.createIcons()"></script>
 
   <!-- Custom Styles -->
-  <link rel="stylesheet" href="styles.css?v=20261216h">
+  <link rel="stylesheet" href="styles.css?v=20261220b">
   <script>
     (function() {
       try {
@@ -582,6 +582,80 @@
           </div>
         </div>
 
+        <!-- [위젯 17] 우리반 사진첩 (다중 사진 업로드 · QR 스마트폰 전송 · 스와이프 캐러셀) -->
+        <div id="widget-class-gallery" data-widget-id="class_gallery" data-widget-sizing="expand" class="dashboard-widget-card flex-1 min-h-[240px] lg:min-h-0 bg-white dark:bg-slate-800 rounded-2xl p-3 xl:p-3.5 border border-slate-200 dark:border-slate-700/80 shadow-xs flex flex-col gap-2 overflow-hidden">
+          <div class="gallery-header flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100 dark:border-slate-700/60 shrink-0">
+            <div class="flex items-center gap-2 min-w-0">
+              <div class="p-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 shrink-0">
+                <i data-lucide="images" class="w-4 h-4 xl:w-5 xl:h-5"></i>
+              </div>
+              <h2 class="text-sm xl:text-base font-extrabold text-slate-900 dark:text-white truncate">우리반 사진첩</h2>
+              <span id="gallery-count-badge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-200 shrink-0 tabular-nums">1 / 1</span>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" id="btn-gallery-local-add" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-[11px] font-bold transition cursor-pointer" title="이 기기에서 사진 추가">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span>사진</span>
+              </button>
+              <button type="button" id="btn-gallery-qr-open" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold transition cursor-pointer" title="스마트폰 QR 코드로 사진 올리기">
+                <i data-lucide="qr-code" class="w-3.5 h-3.5"></i>
+                <span>QR</span>
+              </button>
+              <input type="file" id="input-gallery-local-files" accept="image/*" multiple class="hidden">
+            </div>
+          </div>
+
+          <!-- Empty state -->
+          <div id="gallery-empty-state" class="flex-1 min-h-0 flex flex-col items-center justify-center text-center px-3 py-4 rounded-xl bg-slate-50/90 dark:bg-slate-900/40 border border-dashed border-slate-200 dark:border-slate-700 gap-2.5">
+            <div class="w-11 h-11 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-500 dark:text-rose-400 flex items-center justify-center">
+              <i data-lucide="image-plus" class="w-5 h-5"></i>
+            </div>
+            <div class="space-y-0.5">
+              <div class="text-xs xl:text-sm font-extrabold text-slate-800 dark:text-slate-100">아직 등록된 사진이 없습니다</div>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">기기 사진을 추가하거나 QR로 스마트폰에서 바로 전송해보세요</p>
+            </div>
+            <div class="flex items-center justify-center gap-2 flex-wrap">
+              <button type="button" id="btn-gallery-empty-local" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 hover:border-brand-400 text-slate-700 dark:text-slate-200 text-xs font-bold shadow-xs transition cursor-pointer">
+                <i data-lucide="folder-open" class="w-3.5 h-3.5"></i>
+                <span>기기에서 추가</span>
+              </button>
+              <button type="button" id="btn-gallery-empty-qr" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-xs transition cursor-pointer">
+                <i data-lucide="qr-code" class="w-3.5 h-3.5"></i>
+                <span>QR로 폰에서 올리기</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Swipeable Carousel Stage -->
+          <div id="gallery-stage" title="길게 눌러 사진 자르기" class="hidden relative flex-1 min-h-0 w-full rounded-xl overflow-hidden bg-slate-900 select-none group">
+            <div id="gallery-track" class="h-full w-full flex will-change-transform"></div>
+
+            <!-- Floating top-right controls -->
+            <div class="gallery-floating-actions absolute top-2 right-2 z-10 flex items-center gap-1">
+              <button type="button" id="btn-gallery-fit-toggle" class="w-7 h-7 rounded-lg bg-slate-950/60 hover:bg-slate-950/85 text-white backdrop-blur-xs flex items-center justify-center transition cursor-pointer" title="채우기 / 원본 비율 전환">
+                <i data-lucide="minimize-2" class="w-3.5 h-3.5"></i>
+              </button>
+              <button type="button" id="btn-gallery-lightbox" class="w-7 h-7 rounded-lg bg-slate-950/60 hover:bg-slate-950/85 text-white backdrop-blur-xs flex items-center justify-center transition cursor-pointer" title="크게 보기">
+                <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
+              </button>
+              <button type="button" id="btn-gallery-delete-current" class="w-7 h-7 rounded-lg bg-slate-950/60 hover:bg-rose-600/90 text-white backdrop-blur-xs flex items-center justify-center transition cursor-pointer" title="현재 사진 삭제">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+
+            <!-- Left / Right arrows -->
+            <button type="button" id="btn-gallery-prev" class="gallery-nav-btn absolute left-2 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-slate-950/55 hover:bg-slate-950/80 text-white backdrop-blur-xs flex items-center justify-center transition cursor-pointer" aria-label="이전 사진">
+              <i data-lucide="chevron-left" class="w-4 h-4"></i>
+            </button>
+            <button type="button" id="btn-gallery-next" class="gallery-nav-btn absolute right-2 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-slate-950/55 hover:bg-slate-950/80 text-white backdrop-blur-xs flex items-center justify-center transition cursor-pointer" aria-label="다음 사진">
+              <i data-lucide="chevron-right" class="w-4 h-4"></i>
+            </button>
+
+            <!-- Pagination dots -->
+            <div id="gallery-dots" class="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/45 backdrop-blur-xs max-w-[88%] overflow-hidden"></div>
+          </div>
+        </div>
+
       </div>
     </section>
 
@@ -1064,7 +1138,7 @@
             </div>
             <div class="min-w-0">
               <div class="text-xs font-extrabold text-slate-900 dark:text-white">대시보드 위젯 선택 · 위치 고르기</div>
-              <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">16종 위젯 중 원하는 위젯을 골라 전광판 칸에 자유롭게 배치하세요</div>
+              <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">17종 위젯 중 원하는 위젯을 골라 전광판 칸에 자유롭게 배치하세요</div>
             </div>
           </div>
           <i data-lucide="chevron-right" class="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0 group-hover:translate-x-0.5 transition-transform"></i>
@@ -1542,12 +1616,177 @@
   </div>
 
 
+  <!-- Gallery QR Code Upload Modal -->
+  <div id="modal-gallery-qr" class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 hidden">
+    <div class="bg-white dark:bg-slate-800 w-full max-w-sm rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+      <div class="p-4 border-b border-slate-100 dark:border-slate-700/80 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0">
+            <i data-lucide="qr-code" class="w-5 h-5"></i>
+          </div>
+          <div class="min-w-0">
+            <h3 class="text-sm font-extrabold text-slate-900 dark:text-white truncate">스마트폰 QR 사진 업로드</h3>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">카메라로 스캔해 사진을 바로 전송하세요</p>
+          </div>
+        </div>
+        <button type="button" id="btn-close-gallery-qr" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer" aria-label="닫기">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="p-5 flex flex-col items-center gap-3.5 text-center">
+        <div id="gallery-qr-status" class="inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/60">
+          <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+          <span>연결 준비 중...</span>
+        </div>
+
+        <div id="gallery-qr-svg-wrap" class="p-3 bg-white rounded-2xl border border-slate-200 shadow-xs flex items-center justify-center min-w-[224px] min-h-[224px]">
+          <div class="text-xs text-slate-400 font-semibold">QR 생성 중...</div>
+        </div>
+
+        <div class="space-y-1">
+          <div class="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+            현재 수신된 사진: <span id="gallery-qr-received-count" class="text-brand-600 dark:text-brand-400 tabular-nums">0</span>장
+          </div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+            스마트폰 카메라로 QR 코드를 비추면 별도 앱 없이<br>여러 장을 한 번에 보낼 수 있습니다.
+          </p>
+        </div>
+
+        <div class="w-full grid grid-cols-2 gap-2 pt-1">
+          <button type="button" id="btn-gallery-qr-copy" class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-[11px] font-bold transition cursor-pointer">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            <span>링크 복사</span>
+          </button>
+          <button type="button" id="btn-gallery-qr-refresh" class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-[11px] font-bold transition cursor-pointer">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span>QR 재발급</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gallery Fullscreen Lightbox Modal -->
+  <div id="modal-gallery-lightbox" class="fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-sm flex items-center justify-center p-4 hidden">
+    <button type="button" id="btn-close-gallery-lightbox" class="absolute top-4 right-4 z-20 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition cursor-pointer" aria-label="닫기">
+      <i data-lucide="x" class="w-5 h-5"></i>
+    </button>
+    <div id="gallery-lightbox-counter" class="absolute top-5 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1 rounded-full bg-white/15 text-white text-xs font-bold tabular-nums backdrop-blur-xs">1 / 1</div>
+    <button type="button" id="btn-lightbox-prev" class="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition cursor-pointer" aria-label="이전 사진">
+      <i data-lucide="chevron-left" class="w-6 h-6"></i>
+    </button>
+    <img id="gallery-lightbox-img" src="" alt="학급 사진 크게 보기" class="max-w-[92vw] max-h-[86vh] object-contain rounded-2xl shadow-2xl select-none">
+    <button type="button" id="btn-lightbox-next" class="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition cursor-pointer" aria-label="다음 사진">
+      <i data-lucide="chevron-right" class="w-6 h-6"></i>
+    </button>
+  </div>
+
+  <!-- Gallery Photo Crop Modal (Opened via long-press) -->
+  <div id="modal-gallery-crop" class="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 hidden">
+    <div class="bg-white dark:bg-slate-800 w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden flex flex-col max-h-[92vh]">
+      <div class="p-4 border-b border-slate-100 dark:border-slate-700/80 flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0">
+            <i data-lucide="crop" class="w-5 h-5"></i>
+          </div>
+          <div class="min-w-0">
+            <h3 class="text-sm font-extrabold text-slate-900 dark:text-white truncate">사진 자르기</h3>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">영역을 드래그하거나 모서리를 조절해 원하는 부분만 남기세요</p>
+          </div>
+        </div>
+        <button type="button" id="btn-close-gallery-crop" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer" aria-label="닫기">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div id="gallery-crop-ratios" class="px-4 py-2.5 border-b border-slate-100 dark:border-slate-700/70 bg-slate-50 dark:bg-slate-800/70 flex items-center justify-between gap-2 shrink-0 flex-wrap">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button type="button" data-ratio="free" class="gallery-crop-ratio-btn active px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 transition cursor-pointer">자유</button>
+          <button type="button" data-ratio="16:9" class="gallery-crop-ratio-btn px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 transition cursor-pointer">16:9</button>
+          <button type="button" data-ratio="4:3" class="gallery-crop-ratio-btn px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 transition cursor-pointer">4:3</button>
+          <button type="button" data-ratio="1:1" class="gallery-crop-ratio-btn px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 transition cursor-pointer">1:1</button>
+        </div>
+        <button type="button" id="btn-gallery-crop-reset" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-700 transition cursor-pointer">초기화</button>
+      </div>
+
+      <div id="gallery-crop-stage" class="bg-slate-950 p-3 flex items-center justify-center overflow-hidden select-none flex-1 min-h-[220px]">
+        <div id="gallery-crop-canvas-wrap" class="relative inline-block overflow-hidden touch-none">
+          <img id="gallery-crop-img" src="" alt="자르기 대상 사진" draggable="false" class="block max-w-full max-h-[52vh] w-auto h-auto select-none pointer-events-none">
+          <div id="gallery-crop-box" class="absolute border-2 border-white cursor-move">
+            <span class="crop-grid-line" style="left: 33.33%; top: 0; bottom: 0; width: 1px;"></span>
+            <span class="crop-grid-line" style="left: 66.66%; top: 0; bottom: 0; width: 1px;"></span>
+            <span class="crop-grid-line" style="top: 33.33%; left: 0; right: 0; height: 1px;"></span>
+            <span class="crop-grid-line" style="top: 66.66%; left: 0; right: 0; height: 1px;"></span>
+            <span class="crop-handle" data-handle="nw" aria-label="왼쪽 위 모서리"></span>
+            <span class="crop-handle" data-handle="ne" aria-label="오른쪽 위 모서리"></span>
+            <span class="crop-handle" data-handle="sw" aria-label="왼쪽 아래 모서리"></span>
+            <span class="crop-handle" data-handle="se" aria-label="오른쪽 아래 모서리"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-4 border-t border-slate-100 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/80 flex items-center justify-between gap-2 shrink-0">
+        <span id="gallery-crop-dims" class="text-xs font-bold text-slate-500 dark:text-slate-400 tabular-nums">- × - px</span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="btn-cancel-gallery-crop" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-600 transition cursor-pointer">취소</button>
+          <button type="button" id="btn-apply-gallery-crop" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-brand-600 hover:bg-brand-700 text-white shadow-xs transition cursor-pointer">자르기 저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Smartphone QR Uploader Standalone Screen (?photo_room=...) -->
+  <div id="photo-mobile-uploader-screen" class="hidden fixed inset-0 z-[100] bg-slate-50 dark:bg-slate-900 overflow-y-auto">
+    <div class="min-h-full max-w-md mx-auto px-4 py-6 flex flex-col gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-brand-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <i data-lucide="images" class="w-6 h-6"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-lg font-black text-slate-900 dark:text-white leading-tight">우리반 사진첩 업로드</h1>
+          <p class="text-xs text-slate-500 dark:text-slate-400">선택한 사진이 전자칠판으로 암호화 전송됩니다</p>
+        </div>
+      </div>
+
+      <div id="mobile-up-status" class="inline-flex items-center gap-2 self-start text-xs font-bold px-3 py-1.5 rounded-full bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70">
+        <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+        <span>전자칠판과 연결 중...</span>
+      </div>
+
+      <div class="bg-white dark:bg-slate-800 rounded-3xl p-4 border border-slate-200 dark:border-slate-700 shadow-xs flex flex-col gap-3">
+        <input type="file" id="input-mobile-up-files" accept="image/*" multiple class="hidden">
+        <button type="button" id="btn-mobile-up-pick" class="w-full py-5 px-4 rounded-2xl border-2 border-dashed border-brand-300 dark:border-brand-700 bg-brand-50/50 dark:bg-brand-950/30 hover:bg-brand-50 dark:hover:bg-brand-950/50 text-brand-700 dark:text-brand-300 flex flex-col items-center justify-center gap-1.5 transition cursor-pointer">
+          <i data-lucide="camera" class="w-7 h-7"></i>
+          <span class="text-sm font-extrabold">사진 선택하기 (여러 장 가능)</span>
+          <span class="text-[11px] text-slate-500 dark:text-slate-400">최대 10장까지 한 번에 보낼 수 있어요</span>
+        </button>
+
+        <div id="mobile-up-preview-grid" class="grid grid-cols-3 gap-2 empty:hidden"></div>
+
+        <div id="mobile-up-progress-wrap" class="hidden flex-col gap-1.5 pt-1">
+          <div class="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden">
+            <div id="mobile-up-progress-bar" class="h-full bg-brand-600 rounded-full transition-all duration-200" style="width: 0%;"></div>
+          </div>
+          <div id="mobile-up-progress-text" class="text-xs font-bold text-slate-600 dark:text-slate-300 text-center">전송 준비 중...</div>
+        </div>
+
+        <button type="button" id="btn-mobile-up-send" disabled class="w-full py-3.5 rounded-2xl bg-brand-600 hover:bg-brand-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 text-white text-sm font-extrabold shadow-sm transition cursor-pointer disabled:cursor-not-allowed">
+          전자칠판으로 전송하기
+        </button>
+      </div>
+
+      <p class="text-[11px] text-center text-slate-400 dark:text-slate-500 leading-relaxed">
+        전송이 완료될 때까지 이 화면과 전자칠판의 QR 창을 열어 두세요.
+      </p>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div id="toast" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-slate-900/90 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-lg backdrop-blur-md opacity-0 pointer-events-none transition-all duration-300 transform -translate-y-2">
     알림 메시지
   </div>
 
   <!-- Main JavaScript -->
-  <script src="app.js?v=20261216i"></script>
+  <script src="app.js?v=20261220b"></script>
 </body>
 </html>
