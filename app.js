@@ -5867,13 +5867,20 @@ const GALLERY_DB_NAME = 'KumhoPhotoDB';
 const GALLERY_DB_VERSION = 1;
 const GALLERY_STORE_NAME = 'photos';
 const GALLERY_MAX_PHOTOS = 30;
-const GALLERY_CHUNK_SIZE = 24000;
+const GALLERY_CHUNK_SIZE = 32000;
 const GALLERY_MQTT_BROKERS = [
-  'wss://broker.emqx.io:8084/mqtt',
-  'wss://mqtt.eclipseprojects.io:443/mqtt'
+  'wss://api.sondahub.com/mqtt',        // Port 443 (school Wi-Fi firewall-safe)
+  'wss://broker.emqx.io:8084/mqtt',     // Port 8084 fallback
+  'wss://broker.hivemq.com:8884/mqtt'   // Port 8884 fallback #2
 ];
-const GALLERY_CDN_QR = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
-const GALLERY_CDN_MQTT = 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js';
+const GALLERY_CDN_QR_LIST = [
+  'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js',
+  'https://unpkg.com/qrcode-generator@1.4.4/qrcode.min.js'
+];
+const GALLERY_CDN_MQTT_LIST = [
+  'https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js',
+  'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'
+];
 
 let galleryDbPromise = null;
 let galleryPhotos = [];
@@ -5912,6 +5919,19 @@ function loadExternalScriptOnce(src) {
   });
   galleryLoadedScripts.set(src, p);
   return p;
+}
+
+async function loadExternalScriptWithFallback(urls) {
+  let lastErr = null;
+  for (const url of urls) {
+    try {
+      await loadExternalScriptOnce(url);
+      return;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('외부 스크립트 로드 실패');
 }
 
 function openGalleryDb() {
@@ -6028,11 +6048,100 @@ function compressImageFileToDataUrl(file, maxDim = 1280, quality = 0.81) {
   });
 }
 
+// Low-memory binary JPEG compressor for mobile QR uploads (avoids double-base64 bloat & FileReader RAM spikes)
+function compressImageFileToJpegBytes(file, maxDim = 1080, quality = 0.78) {
+  return new Promise((resolve, reject) => {
+    let objectUrl = '';
+    const cleanup = () => {
+      if (objectUrl) {
+        try { URL.revokeObjectURL(objectUrl); } catch (_) {}
+        objectUrl = '';
+      }
+    };
+    try {
+      objectUrl = URL.createObjectURL(file);
+    } catch (err) {
+      reject(new Error('이미지 파일을 열지 못했습니다.'));
+      return;
+    }
+    const img = new Image();
+    img.onerror = () => {
+      cleanup();
+      reject(new Error('이미지 디코딩 실패'));
+    };
+    img.onload = () => {
+      let w = img.naturalWidth || img.width;
+      let h = img.naturalHeight || img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w >= h) {
+          h = Math.max(1, Math.round((h * maxDim) / w));
+          w = maxDim;
+        } else {
+          w = Math.max(1, Math.round((w * maxDim) / h));
+          h = maxDim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, w);
+      canvas.height = Math.max(1, h);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      cleanup();
+
+      const releaseCanvas = () => {
+        canvas.width = 0;
+        canvas.height = 0;
+      };
+
+      const fallbackDataUrlToBytes = () => {
+        try {
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          const b64 = dataUrl.split(',')[1] || '';
+          const bin = atob(b64);
+          const out = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+          releaseCanvas();
+          resolve(out);
+        } catch (err) {
+          releaseCanvas();
+          reject(err);
+        }
+      };
+
+      if (canvas.toBlob) {
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            fallbackDataUrlToBytes();
+            return;
+          }
+          blob.arrayBuffer().then((buf) => {
+            releaseCanvas();
+            resolve(new Uint8Array(buf));
+          }).catch(() => fallbackDataUrlToBytes());
+        }, 'image/jpeg', quality);
+      } else {
+        fallbackDataUrlToBytes();
+      }
+    };
+    img.src = objectUrl;
+  });
+}
+
 // --- E2EE Helpers (AES-GCM 128 when crypto.subtle available; XOR fallback on plain HTTP LAN) ---
-function bytesToBase64Url(bytes) {
+function bytesToBase64(bytes) {
   let bin = '';
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const sliceSize = 8192;
+  for (let i = 0; i < bytes.length; i += sliceSize) {
+    const end = Math.min(i + sliceSize, bytes.length);
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, end));
+  }
+  return btoa(bin);
+}
+
+function bytesToBase64Url(bytes) {
+  return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 function base64UrlToBytes(str) {
@@ -6074,6 +6183,24 @@ async function encryptGalleryText(plainText, keyB64) {
   return { mode: 'xor', iv: '', ct: bytesToBase64Url(out) };
 }
 
+async function encryptGalleryBytes(plainBytes, keyB64) {
+  const keyBytes = base64UrlToBytes(keyB64);
+  if (window.crypto && window.crypto.subtle) {
+    const iv = new Uint8Array(12);
+    window.crypto.getRandomValues(iv);
+    const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['encrypt']);
+    const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plainBytes);
+    return {
+      mode: 'gcm-bin',
+      iv: bytesToBase64Url(iv),
+      ct: bytesToBase64Url(new Uint8Array(cipherBuf))
+    };
+  }
+  const out = new Uint8Array(plainBytes.length);
+  for (let i = 0; i < plainBytes.length; i++) out[i] = plainBytes[i] ^ keyBytes[i % keyBytes.length];
+  return { mode: 'xor-bin', iv: '', ct: bytesToBase64Url(out) };
+}
+
 async function decryptGalleryText(payload, keyB64) {
   const keyBytes = base64UrlToBytes(keyB64);
   const ctBytes = base64UrlToBytes(payload.ct);
@@ -6089,6 +6216,27 @@ async function decryptGalleryText(payload, keyB64) {
     return new TextDecoder().decode(out);
   }
   throw new Error('지원하지 않는 암호화 형식입니다.');
+}
+
+async function decryptGalleryToDataUrl(payload, keyB64) {
+  if (payload.mode === 'gcm-bin' || payload.mode === 'xor-bin') {
+    const keyBytes = base64UrlToBytes(keyB64);
+    const ctBytes = base64UrlToBytes(payload.ct);
+    let plainBytes;
+    if (payload.mode === 'gcm-bin' && window.crypto && window.crypto.subtle) {
+      const ivBytes = base64UrlToBytes(payload.iv);
+      const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['decrypt']);
+      const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ivBytes }, key, ctBytes);
+      plainBytes = new Uint8Array(plainBuf);
+    } else if (payload.mode === 'xor-bin') {
+      plainBytes = new Uint8Array(ctBytes.length);
+      for (let i = 0; i < ctBytes.length; i++) plainBytes[i] = ctBytes[i] ^ keyBytes[i % keyBytes.length];
+    } else {
+      throw new Error('지원하지 않는 암호화 형식입니다.');
+    }
+    return `data:image/jpeg;base64,${bytesToBase64(plainBytes)}`;
+  }
+  return decryptGalleryText(payload, keyB64);
 }
 
 // --- Carousel Rendering & Controls ---
@@ -6695,9 +6843,36 @@ function sendGalleryAck(session, ackMsg) {
   try { session.bc?.postMessage(raw); } catch (_) {}
   try {
     if (session.mqttClient && session.mqttClient.connected) {
-      session.mqttClient.publish(`kumho_sm_photo_v1/${session.roomId}/rx`, raw, { qos: 0 });
+      session.mqttClient.publish(`kumho_sm_photo_v1/${session.roomId}/rx`, raw, { qos: 1 });
     }
   } catch (_) {}
+}
+
+function finalizeIncomingPhoto(session, pid, entry) {
+  session.chunkBuffers.delete(pid);
+  session.seenPhotoIds.add(pid);
+
+  session.saveQueue = (session.saveQueue || Promise.resolve()).then(async () => {
+    if (galleryQrSession !== session) return;
+    try {
+      const ct = entry.chunks.join('');
+      const dataUrl = await decryptGalleryToDataUrl({ mode: entry.mode, iv: entry.iv, ct }, session.keyB64);
+      await addPhotoRecordToClass(getGalleryClassKey(), dataUrl, entry.name, 'qr');
+      session.receivedCount++;
+      const cntEl = document.getElementById('gallery-qr-received-count');
+      if (cntEl) cntEl.textContent = String(session.receivedCount);
+      setGalleryQrStatus(`사진 수신 완료 (${session.receivedCount}장)`, 'emerald');
+      await renderClassGalleryWidget();
+      galleryCurrentIndex = Math.max(0, galleryPhotos.length - 1);
+      updateGalleryTrackPosition(true);
+      showToast(`스마트폰 사진이 도착했습니다! (${session.receivedCount}장)`);
+      sendGalleryAck(session, { type: 'photo_ack', photoId: pid, ok: true });
+    } catch (err) {
+      console.warn('[ClassGallery] Incoming photo decrypt/save failed:', err);
+      setGalleryQrStatus(err?.message || '수신 복호화 오류 발생', 'rose');
+      sendGalleryAck(session, { type: 'photo_ack', photoId: pid, ok: false, error: err?.message || 'save_failed' });
+    }
+  });
 }
 
 async function handleGalleryIncomingPacket(session, rawMessage) {
@@ -6715,7 +6890,6 @@ async function handleGalleryIncomingPacket(session, rawMessage) {
     const seq = Number(msg.seq || 0);
     if (!pid || total <= 0 || seq < 0 || seq >= total) return;
     if (session.seenPhotoIds.has(pid)) {
-      sendGalleryAck(session, { type: 'photo_ack', photoId: pid, ok: true });
       return;
     }
 
@@ -6726,7 +6900,7 @@ async function handleGalleryIncomingPacket(session, rawMessage) {
         chunks: new Array(total),
         received: 0,
         name: msg.name || 'qr_photo.jpg',
-        mode: msg.mode || 'gcm',
+        mode: msg.mode || 'gcm-bin',
         iv: msg.iv || ''
       };
       session.chunkBuffers.set(pid, entry);
@@ -6736,27 +6910,41 @@ async function handleGalleryIncomingPacket(session, rawMessage) {
       entry.received++;
     }
 
+    if (entry.total > 1 && entry.received < entry.total) {
+      setGalleryQrStatus(`사진 수신 중... (${entry.received}/${entry.total})`, 'amber');
+    }
+
     if (entry.received >= entry.total) {
-      session.chunkBuffers.delete(pid);
-      session.seenPhotoIds.add(pid);
-      try {
-        const ct = entry.chunks.join('');
-        const dataUrl = await decryptGalleryText({ mode: entry.mode, iv: entry.iv, ct }, session.keyB64);
-        await addPhotoRecordToClass(getGalleryClassKey(), dataUrl, entry.name, 'qr');
-        session.receivedCount++;
-        const cntEl = document.getElementById('gallery-qr-received-count');
-        if (cntEl) cntEl.textContent = String(session.receivedCount);
-        setGalleryQrStatus(`사진 수신 완료 (${session.receivedCount}장)`, 'emerald');
-        await renderClassGalleryWidget();
-        galleryCurrentIndex = Math.max(0, galleryPhotos.length - 1);
-        updateGalleryTrackPosition(true);
-        showToast(`스마트폰 사진이 도착했습니다! (${session.receivedCount}장)`);
-        sendGalleryAck(session, { type: 'photo_ack', photoId: pid, ok: true });
-      } catch (err) {
-        console.warn('[ClassGallery] Incoming photo decrypt/save failed:', err);
-        setGalleryQrStatus('수신 복호화 오류 발생', 'rose');
-        sendGalleryAck(session, { type: 'photo_ack', photoId: pid, ok: false, error: err.message });
-      }
+      finalizeIncomingPhoto(session, pid, entry);
+    }
+    return;
+  }
+
+  if (msg.type === 'room_ping') {
+    sendGalleryAck(session, { type: 'room_pong' });
+    if (session.receivedCount === 0) {
+      setGalleryQrStatus('스마트폰 연결됨! 사진 전송 대기 중', 'emerald');
+    }
+    return;
+  }
+
+  if (msg.type === 'photo_commit') {
+    const pid = String(msg.photoId || '');
+    const total = Number(msg.total || 0);
+    if (!pid || total <= 0) return;
+    if (session.seenPhotoIds.has(pid)) {
+      sendGalleryAck(session, { type: 'photo_ack', photoId: pid, ok: true });
+      return;
+    }
+    const entry = session.chunkBuffers.get(pid);
+    const missing = [];
+    for (let k = 0; k < total; k++) {
+      if (!entry || entry.chunks[k] === undefined) missing.push(k);
+    }
+    if (entry && missing.length === 0) {
+      finalizeIncomingPhoto(session, pid, entry);
+    } else {
+      sendGalleryAck(session, { type: 'photo_nack', photoId: pid, missing });
     }
   }
 }
@@ -6769,8 +6957,9 @@ function buildGalleryUploadUrl(roomId, brokerIdx, keyB64) {
 async function renderQrSvgToWrap(url) {
   const wrap = document.getElementById('gallery-qr-svg-wrap');
   if (!wrap) return;
+  wrap.dataset.uploadUrl = url || '';
   try {
-    await loadExternalScriptOnce(GALLERY_CDN_QR);
+    await loadExternalScriptWithFallback(GALLERY_CDN_QR_LIST);
     if (typeof window.qrcode !== 'function') throw new Error('qrcode library missing');
     const qr = window.qrcode(0, 'M');
     qr.addData(url);
@@ -6793,18 +6982,24 @@ function connectReceiverMqttBroker(session, brokerIdx) {
   const client = window.mqtt.connect(brokerUrl, {
     clientId: `kumho_rx_${session.roomId}_${Math.random().toString(36).slice(2, 6)}`,
     clean: true,
-    reconnectPeriod: 0,
-    connectTimeout: 5500
+    reconnectPeriod: 1500,
+    keepalive: 30,
+    connectTimeout: 4000
   });
   session.mqttClient = client;
 
   let connectedOnce = false;
-  if (brokerIdx === 0 && GALLERY_MQTT_BROKERS.length > 1) {
-    session.fallbackTimer = setTimeout(() => {
-      if (!connectedOnce && galleryQrSession === session) {
-        connectReceiverMqttBroker(session, 1);
-      }
-    }, 5500);
+  const tryNextBroker = () => {
+    if (connectedOnce || galleryQrSession !== session) return;
+    if (brokerIdx + 1 < GALLERY_MQTT_BROKERS.length) {
+      connectReceiverMqttBroker(session, brokerIdx + 1);
+    } else {
+      setGalleryQrStatus('연결이 지연되고 있습니다. 잠시 후 QR 재발급을 눌러주세요', 'rose');
+    }
+  };
+
+  if (brokerIdx + 1 < GALLERY_MQTT_BROKERS.length) {
+    session.fallbackTimer = setTimeout(tryNextBroker, 3500);
   }
 
   client.on('connect', () => {
@@ -6814,11 +7009,11 @@ function connectReceiverMqttBroker(session, brokerIdx) {
       try { client.end(true); } catch (_) {}
       return;
     }
-    client.subscribe(`kumho_sm_photo_v1/${session.roomId}/tx`, { qos: 0 }, (err) => {
+    client.subscribe(`kumho_sm_photo_v1/${session.roomId}/tx`, { qos: 1 }, (err) => {
       if (!err && galleryQrSession === session) {
         session.uploadUrl = buildGalleryUploadUrl(session.roomId, brokerIdx, session.keyB64);
         renderQrSvgToWrap(session.uploadUrl);
-        setGalleryQrStatus('스캔 대기 중 (실시간 연결됨)', 'emerald');
+        setGalleryQrStatus(session.receivedCount > 0 ? `사진 수신 완료 (${session.receivedCount}장)` : '스캔 대기 중 (실시간 연결됨)', 'emerald');
       }
     });
   });
@@ -6831,13 +7026,7 @@ function connectReceiverMqttBroker(session, brokerIdx) {
   });
 
   client.on('error', () => {
-    if (!connectedOnce && galleryQrSession === session) {
-      if (brokerIdx === 0 && GALLERY_MQTT_BROKERS.length > 1) {
-        connectReceiverMqttBroker(session, 1);
-      } else {
-        setGalleryQrStatus('연결이 지연되고 있습니다. 잠시 후 QR 재발급을 눌러주세요', 'rose');
-      }
-    }
+    tryNextBroker();
   });
 }
 
@@ -6848,7 +7037,13 @@ async function startGalleryQrSession() {
 
   const cntEl = document.getElementById('gallery-qr-received-count');
   if (cntEl) cntEl.textContent = '0';
-  setGalleryQrStatus('연결 준비 중...', 'amber');
+  setGalleryQrStatus('서버 연결 중...', 'amber');
+
+  const wrap = document.getElementById('gallery-qr-svg-wrap');
+  if (wrap) {
+    wrap.dataset.uploadUrl = '';
+    wrap.innerHTML = `<div class="text-xs text-slate-400 font-semibold">서버 연결 중...</div>`;
+  }
 
   const roomId = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
   const keyB64 = generateGalleryRandomKey();
@@ -6864,6 +7059,7 @@ async function startGalleryQrSession() {
     receivedCount: 0,
     seenPhotoIds: new Set(),
     chunkBuffers: new Map(),
+    saveQueue: Promise.resolve(),
     uploadUrl
   };
   galleryQrSession = session;
@@ -6877,12 +7073,9 @@ async function startGalleryQrSession() {
     };
   } catch (_) {}
 
-  // Generate QR immediately so user doesn't wait for MQTT
-  renderQrSvgToWrap(uploadUrl);
-
-  // Lazy-load MQTT client and connect
+  // Lazy-load MQTT client and connect first so QR locks onto the exact connected broker
   try {
-    await loadExternalScriptOnce(GALLERY_CDN_MQTT);
+    await loadExternalScriptWithFallback(GALLERY_CDN_MQTT_LIST);
     if (galleryQrSession === session) {
       connectReceiverMqttBroker(session, 0);
     }
@@ -7009,12 +7202,25 @@ async function initMobilePhotoUploaderMode(roomId) {
   let bc = null;
   let mqttClient = null;
   let mqttConnected = false;
+  let boardVerified = false;
+  let pingTimer = null;
   const ackWaiters = new Map();
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
   const onIncomingAck = (raw) => {
     try {
       const msg = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      if (msg && msg.type === 'photo_ack' && msg.photoId && ackWaiters.has(msg.photoId)) {
+      if (!msg || !msg.type) return;
+      if (msg.type === 'room_pong') {
+        boardVerified = true;
+        if (pingTimer) {
+          clearInterval(pingTimer);
+          pingTimer = null;
+        }
+        setStatus('전자칠판과 연결 완료! 사진을 선택하세요', 'emerald');
+        return;
+      }
+      if ((msg.type === 'photo_ack' || msg.type === 'photo_nack') && msg.photoId && ackWaiters.has(msg.photoId)) {
         const resolve = ackWaiters.get(msg.photoId);
         ackWaiters.delete(msg.photoId);
         resolve(msg);
@@ -7027,25 +7233,69 @@ async function initMobilePhotoUploaderMode(roomId) {
     bc.onmessage = (e) => onIncomingAck(e.data);
   } catch (_) {}
 
-  // Connect MQTT in parallel
+  const sendRoomPing = () => {
+    const raw = JSON.stringify({ type: 'room_ping' });
+    try { bc?.postMessage(raw); } catch (_) {}
+    try {
+      if (mqttClient && mqttConnected) {
+        mqttClient.publish(`kumho_sm_photo_v1/${roomId}/tx`, raw, { qos: 1 });
+      }
+    } catch (_) {}
+  };
+
+  // Connect to the exact broker encoded in ?b= (auto-reconnect survives gallery picker backgrounding)
   const connectTxMqtt = async () => {
     try {
-      await loadExternalScriptOnce(GALLERY_CDN_MQTT);
+      await loadExternalScriptWithFallback(GALLERY_CDN_MQTT_LIST);
       const brokerUrl = GALLERY_MQTT_BROKERS[initialBrokerIdx];
-      mqttClient = window.mqtt.connect(brokerUrl, {
+      if (!brokerUrl || typeof window.mqtt === 'undefined') return;
+
+      const client = window.mqtt.connect(brokerUrl, {
         clientId: `kumho_tx_${roomId}_${Math.random().toString(36).slice(2, 6)}`,
         clean: true,
-        reconnectPeriod: 0,
+        reconnectPeriod: 1500,
+        keepalive: 30,
         connectTimeout: 6000
       });
-      mqttClient.on('connect', () => {
+      mqttClient = client;
+
+      client.on('connect', () => {
+        if (mqttClient !== client) return;
         mqttConnected = true;
-        mqttClient.subscribe(`kumho_sm_photo_v1/${roomId}/rx`, { qos: 0 });
-        setStatus('전자칠판과 실시간 연결됨', 'emerald');
+        client.subscribe(`kumho_sm_photo_v1/${roomId}/rx`, { qos: 1 }, () => {
+          if (!boardVerified) {
+            setStatus('전자칠판 응답 확인 중...', 'amber');
+            sendRoomPing();
+            if (!pingTimer) {
+              let attempts = 0;
+              pingTimer = setInterval(() => {
+                attempts++;
+                if (boardVerified || attempts >= 4) {
+                  clearInterval(pingTimer);
+                  pingTimer = null;
+                  if (!boardVerified && mqttConnected) {
+                    setStatus('전자칠판과 실시간 연결됨', 'emerald');
+                  }
+                  return;
+                }
+                sendRoomPing();
+              }, 2200);
+            }
+          }
+        });
       });
-      mqttClient.on('message', (_topic, payload) => onIncomingAck(payload.toString()));
-      mqttClient.on('error', () => {
-        if (!bc) setStatus('외부 연결 오류 - 네트워크를 확인하세요', 'rose');
+      client.on('close', () => {
+        if (mqttClient === client) mqttConnected = false;
+      });
+      client.on('offline', () => {
+        if (mqttClient === client) mqttConnected = false;
+      });
+      client.on('message', (_topic, payload) => onIncomingAck(payload.toString()));
+      client.on('error', () => {
+        if (mqttClient !== client) return;
+        if (!mqttConnected && !bc) {
+          setStatus('연결 오류 - 전자칠판에서 QR을 다시 열어주세요', 'rose');
+        }
       });
     } catch (_) {
       if (!bc) setStatus('전송 모듈 로드 실패 - 인터넷을 확인하세요', 'rose');
@@ -7053,14 +7303,41 @@ async function initMobilePhotoUploaderMode(roomId) {
   };
   connectTxMqtt();
 
-  const sendPacket = (obj) => {
+  const waitForConnection = async (timeoutMs = 7000) => {
+    if (mqttConnected) return true;
+    const start = Date.now();
+    const bcWaitCap = Math.min(timeoutMs, 2500);
+    while (Date.now() - start < timeoutMs) {
+      if (mqttConnected) return true;
+      if (bc && Date.now() - start >= bcWaitCap) return true;
+      await sleep(120);
+    }
+    return mqttConnected || Boolean(bc);
+  };
+
+  const publishPacketAsync = (obj) => {
     const raw = JSON.stringify(obj);
     try { bc?.postMessage(raw); } catch (_) {}
-    try {
-      if (mqttClient && mqttConnected) {
-        mqttClient.publish(`kumho_sm_photo_v1/${roomId}/tx`, raw, { qos: 0 });
-      }
-    } catch (_) {}
+    if (mqttClient && mqttConnected) {
+      return new Promise((resolve) => {
+        let settled = false;
+        const done = (ok) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(ok);
+        };
+        const timer = setTimeout(() => done(false), 5000);
+        try {
+          mqttClient.publish(`kumho_sm_photo_v1/${roomId}/tx`, raw, { qos: 1 }, (err) => {
+            done(!err);
+          });
+        } catch (_) {
+          done(false);
+        }
+      });
+    }
+    return Promise.resolve(Boolean(bc));
   };
 
   const fileInput = document.getElementById('input-mobile-up-files');
@@ -7072,12 +7349,18 @@ async function initMobilePhotoUploaderMode(roomId) {
   const progText = document.getElementById('mobile-up-progress-text');
 
   let selectedFiles = [];
+  let previewUrls = [];
 
   const renderPreview = () => {
     if (!previewGrid) return;
+    previewUrls.forEach(u => {
+      try { URL.revokeObjectURL(u); } catch (_) {}
+    });
+    previewUrls = [];
     previewGrid.innerHTML = '';
     selectedFiles.forEach((file, idx) => {
       const url = URL.createObjectURL(file);
+      previewUrls.push(url);
       const wrap = document.createElement('div');
       wrap.className = 'relative aspect-square rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-600';
       wrap.innerHTML = `<img src="${url}" alt="선택 사진 ${idx + 1}" class="w-full h-full object-cover">`;
@@ -7102,7 +7385,7 @@ async function initMobilePhotoUploaderMode(roomId) {
 
   pickBtn?.addEventListener('click', () => fileInput?.click());
   fileInput?.addEventListener('change', (e) => {
-    const picked = Array.from(e.target.files || []).filter(f => f && f.type.startsWith('image/'));
+    const picked = Array.from(e.target.files || []).filter(f => f && (!f.type || f.type.startsWith('image/')));
     selectedFiles = selectedFiles.concat(picked).slice(0, 10);
     e.target.value = '';
     renderPreview();
@@ -7118,66 +7401,128 @@ async function initMobilePhotoUploaderMode(roomId) {
     }
 
     let okCount = 0;
+    const failedFiles = [];
     const totalFiles = selectedFiles.length;
 
     for (let i = 0; i < totalFiles; i++) {
       const file = selectedFiles[i];
-      if (progText) progText.textContent = `${i + 1} / ${totalFiles}장 압축 및 암호화 중...`;
-      if (progBar) progBar.style.width = `${Math.round(((i + 0.1) / totalFiles) * 100)}%`;
+      if (progText) progText.textContent = `${i + 1} / ${totalFiles}장 연결 확인 중...`;
+      if (progBar) progBar.style.width = `${Math.round(((i + 0.05) / totalFiles) * 100)}%`;
 
+      const ready = await waitForConnection(7000);
+      if (!ready) {
+        failedFiles.push(file);
+        continue;
+      }
+
+      if (progText) progText.textContent = `${i + 1} / ${totalFiles}장 압축 및 암호화 중...`;
+      if (progBar) progBar.style.width = `${Math.round(((i + 0.12) / totalFiles) * 100)}%`;
+
+      let delivered = false;
       try {
-        const dataUrl = await compressImageFileToDataUrl(file, 1280, 0.80);
-        const enc = await encryptGalleryText(dataUrl, keyB64);
+        const jpegBytes = await compressImageFileToJpegBytes(file, 1080, 0.78);
+        const enc = await encryptGalleryBytes(jpegBytes, keyB64);
         const ct = enc.ct;
         const totalChunks = Math.max(1, Math.ceil(ct.length / GALLERY_CHUNK_SIZE));
         const photoId = `m_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`;
+        let seqsToSend = Array.from({ length: totalChunks }, (_, idx) => idx);
 
-        const ackPromise = new Promise((resolve) => {
-          const timer = setTimeout(() => {
-            ackWaiters.delete(photoId);
-            resolve({ ok: true, timeout: true });
-          }, 5500);
-          ackWaiters.set(photoId, (ack) => {
-            clearTimeout(timer);
-            resolve(ack);
-          });
-        });
-
-        for (let seq = 0; seq < totalChunks; seq++) {
-          const chunkData = ct.slice(seq * GALLERY_CHUNK_SIZE, (seq + 1) * GALLERY_CHUNK_SIZE);
-          sendPacket({
-            type: 'photo_chunk',
-            photoId,
-            name: file.name || `photo_${i + 1}.jpg`,
-            mode: enc.mode,
-            iv: enc.iv,
-            seq,
-            total: totalChunks,
-            data: chunkData
-          });
-          if (progBar) {
-            const pct = Math.round(((i + (seq + 1) / totalChunks) / totalFiles) * 100);
-            progBar.style.width = `${pct}%`;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (attempt > 0) {
+            if (progText) progText.textContent = `${i + 1} / ${totalFiles}장 재전송 중... (${attempt}/2)`;
+            await waitForConnection(5000);
           }
-          if (progText) progText.textContent = `${i + 1} / ${totalFiles}장 전송 중... (${seq + 1}/${totalChunks})`;
-          if (totalChunks > 1) await new Promise(r => setTimeout(r, 25));
-        }
 
-        const ack = await ackPromise;
-        if (ack && ack.ok !== false) okCount++;
+          const ackPromise = new Promise((resolve) => {
+            const timer = setTimeout(() => {
+              ackWaiters.delete(photoId);
+              resolve({ type: 'timeout' });
+            }, 6500);
+            ackWaiters.set(photoId, (msg) => {
+              clearTimeout(timer);
+              resolve(msg);
+            });
+          });
+
+          for (let sIdx = 0; sIdx < seqsToSend.length; sIdx++) {
+            const seq = seqsToSend[sIdx];
+            const chunkData = ct.slice(seq * GALLERY_CHUNK_SIZE, (seq + 1) * GALLERY_CHUNK_SIZE);
+            await publishPacketAsync({
+              type: 'photo_chunk',
+              photoId,
+              name: file.name || `photo_${i + 1}.jpg`,
+              mode: enc.mode,
+              iv: enc.iv,
+              seq,
+              total: totalChunks,
+              data: chunkData
+            });
+            if (progBar) {
+              const frac = attempt === 0 ? (sIdx + 1) / totalChunks : 0.92;
+              const pct = Math.round(((i + Math.min(0.95, frac)) / totalFiles) * 100);
+              progBar.style.width = `${pct}%`;
+            }
+            if (progText && attempt === 0) {
+              progText.textContent = `${i + 1} / ${totalFiles}장 전송 중... (${sIdx + 1}/${totalChunks})`;
+            }
+            if (seqsToSend.length > 1) await sleep(50);
+          }
+
+          await publishPacketAsync({
+            type: 'photo_commit',
+            photoId,
+            total: totalChunks
+          });
+
+          const resp = await ackPromise;
+          if (resp && resp.type === 'photo_ack') {
+            if (resp.ok !== false) {
+              delivered = true;
+            }
+            break;
+          }
+          if (resp && resp.type === 'photo_nack' && Array.isArray(resp.missing) && resp.missing.length > 0) {
+            seqsToSend = resp.missing.filter(k => k >= 0 && k < totalChunks);
+            if (seqsToSend.length === 0) seqsToSend = Array.from({ length: totalChunks }, (_, idx) => idx);
+            await sleep(250);
+            continue;
+          }
+          // Timeout: resend full chunk set after short pause
+          seqsToSend = Array.from({ length: totalChunks }, (_, idx) => idx);
+          await sleep(400);
+        }
       } catch (err) {
         console.warn('[MobileUploader] send failed:', err);
       }
+
+      if (delivered) {
+        okCount++;
+      } else {
+        failedFiles.push(file);
+      }
+      if (progBar) progBar.style.width = `${Math.round(((i + 1) / totalFiles) * 100)}%`;
+      if (i < totalFiles - 1) await sleep(250);
     }
 
-    if (progBar) progBar.style.width = '100%';
-    if (progText) progText.textContent = `전송 완료! (${okCount} / ${totalFiles}장)`;
-    setStatus(`전송 완료 (${okCount}장)`, okCount > 0 ? 'emerald' : 'rose');
-    selectedFiles = [];
+    selectedFiles = failedFiles;
     renderPreview();
     pickBtn.disabled = false;
-    if (sendBtn) sendBtn.textContent = '추가 사진 전송하기';
-    showToast(`${okCount}장의 사진 전송을 마쳤습니다.`);
+
+    if (okCount === totalFiles) {
+      if (progBar) progBar.style.width = '100%';
+      if (progText) progText.textContent = `전송 완료! (${okCount} / ${totalFiles}장)`;
+      setStatus(`전송 완료 (${okCount}장)`, 'emerald');
+      if (sendBtn) sendBtn.textContent = '추가 사진 전송하기';
+      showToast(`${okCount}장의 사진 전송을 마쳤습니다.`);
+    } else if (okCount > 0) {
+      if (progText) progText.textContent = `${okCount} / ${totalFiles}장 전송됨 — 실패한 사진은 다시 시도해주세요`;
+      setStatus(`일부 전송 완료 (${okCount}/${totalFiles}장)`, 'amber');
+      showToast(`${okCount}장 성공, ${totalFiles - okCount}장 실패했습니다. 다시 시도해주세요.`);
+    } else {
+      if (progText) progText.textContent = `0 / ${totalFiles}장 전송됨 — 연결을 확인하고 다시 시도해주세요`;
+      setStatus('전송 실패 - 다시 시도해주세요', 'rose');
+      showToast('사진 전송에 실패했습니다. 네트워크 상태를 확인해주세요.');
+    }
   });
 }
 
