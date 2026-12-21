@@ -5867,7 +5867,7 @@ const GALLERY_DB_NAME = 'KumhoPhotoDB';
 const GALLERY_DB_VERSION = 1;
 const GALLERY_STORE_NAME = 'photos';
 const GALLERY_MAX_PHOTOS = 30;
-const GALLERY_CHUNK_SIZE = 12000;
+const GALLERY_CHUNK_SIZE = 16000;
 const GALLERY_MQTT_BROKERS = [
   'wss://broker.hivemq.com:8884/mqtt',  // Verified real pub/sub, zero disconnect
   'wss://test.mosquitto.org:8081/',     // Verified real pub/sub fallback
@@ -6048,85 +6048,91 @@ function compressImageFileToDataUrl(file, maxDim = 1280, quality = 0.81) {
   });
 }
 
-// Low-memory binary JPEG compressor for mobile QR uploads (avoids double-base64 bloat & FileReader RAM spikes)
-function compressImageFileToJpegBytes(file, maxDim = 1080, quality = 0.78) {
-  return new Promise((resolve, reject) => {
-    let objectUrl = '';
-    const cleanup = () => {
-      if (objectUrl) {
-        try { URL.revokeObjectURL(objectUrl); } catch (_) {}
-        objectUrl = '';
+// Low-memory adaptive binary JPEG compressor for mobile QR uploads
+// Keeps real high-res smartphone photos (~5-12MB) under ~100KB so multi-photo MQTT transfers stay fast & reliable
+function compressImageFileToJpegBytes(file, maxDim = 960, quality = 0.74, targetMaxBytes = 110000) {
+  const loadImgFromSrc = (src) => new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('이미지 디코딩 실패'));
+    img.src = src;
+  });
+
+  const canvasToJpegBytes = (canvas, q) => new Promise((resolve, reject) => {
+    const fallback = () => {
+      try {
+        const dataUrl = canvas.toDataURL('image/jpeg', q);
+        const b64 = dataUrl.split(',')[1] || '';
+        const bin = atob(b64);
+        const out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        resolve(out);
+      } catch (err) {
+        reject(err);
       }
     };
+    if (canvas.toBlob) {
+      canvas.toBlob((blob) => {
+        if (!blob) { fallback(); return; }
+        blob.arrayBuffer().then((buf) => resolve(new Uint8Array(buf))).catch(fallback);
+      }, 'image/jpeg', q);
+    } else {
+      fallback();
+    }
+  });
+
+  return (async () => {
+    let objectUrl = '';
+    let img = null;
     try {
       objectUrl = URL.createObjectURL(file);
-    } catch (err) {
-      reject(new Error('이미지 파일을 열지 못했습니다.'));
-      return;
+      img = await loadImgFromSrc(objectUrl);
+    } catch (_) {
+      // Fallback for in-app WebViews where ObjectURL on multi-picked files may fail
+      const dataUrl = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = () => reject(new Error('파일 읽기 실패'));
+        r.readAsDataURL(file);
+      });
+      img = await loadImgFromSrc(dataUrl);
+    } finally {
+      if (objectUrl) {
+        try { URL.revokeObjectURL(objectUrl); } catch (_) {}
+      }
     }
-    const img = new Image();
-    img.onerror = () => {
-      cleanup();
-      reject(new Error('이미지 디코딩 실패'));
-    };
-    img.onload = () => {
-      let w = img.naturalWidth || img.width;
-      let h = img.naturalHeight || img.height;
-      if (w > maxDim || h > maxDim) {
-        if (w >= h) {
-          h = Math.max(1, Math.round((h * maxDim) / w));
-          w = maxDim;
-        } else {
-          w = Math.max(1, Math.round((w * maxDim) / h));
-          h = maxDim;
-        }
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, w);
-      canvas.height = Math.max(1, h);
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      cleanup();
 
-      const releaseCanvas = () => {
-        canvas.width = 0;
-        canvas.height = 0;
-      };
-
-      const fallbackDataUrlToBytes = () => {
-        try {
-          const dataUrl = canvas.toDataURL('image/jpeg', quality);
-          const b64 = dataUrl.split(',')[1] || '';
-          const bin = atob(b64);
-          const out = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-          releaseCanvas();
-          resolve(out);
-        } catch (err) {
-          releaseCanvas();
-          reject(err);
-        }
-      };
-
-      if (canvas.toBlob) {
-        canvas.toBlob((blob) => {
-          if (!blob) {
-            fallbackDataUrlToBytes();
-            return;
-          }
-          blob.arrayBuffer().then((buf) => {
-            releaseCanvas();
-            resolve(new Uint8Array(buf));
-          }).catch(() => fallbackDataUrlToBytes());
-        }, 'image/jpeg', quality);
+    let w = img.naturalWidth || img.width;
+    let h = img.naturalHeight || img.height;
+    if (w > maxDim || h > maxDim) {
+      if (w >= h) {
+        h = Math.max(1, Math.round((h * maxDim) / w));
+        w = maxDim;
       } else {
-        fallbackDataUrlToBytes();
+        w = Math.max(1, Math.round((w * maxDim) / h));
+        h = maxDim;
       }
-    };
-    img.src = objectUrl;
-  });
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, w);
+    canvas.height = Math.max(1, h);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+    try {
+      let bytes = await canvasToJpegBytes(canvas, quality);
+      if (bytes.length > targetMaxBytes) {
+        bytes = await canvasToJpegBytes(canvas, Math.max(0.58, quality - 0.14));
+      }
+      return bytes;
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  })();
 }
 
 // --- E2EE Helpers (AES-GCM 128 when crypto.subtle available; XOR fallback on plain HTTP LAN) ---
@@ -7405,7 +7411,7 @@ async function initMobilePhotoUploaderMode(roomId) {
 
       let delivered = false;
       try {
-        const jpegBytes = await compressImageFileToJpegBytes(file, 1080, 0.78);
+        const jpegBytes = await compressImageFileToJpegBytes(file, 960, 0.74, 110000);
         const enc = await encryptGalleryBytes(jpegBytes, keyB64);
         const ct = enc.ct;
         const totalChunks = Math.max(1, Math.ceil(ct.length / GALLERY_CHUNK_SIZE));
@@ -7415,24 +7421,32 @@ async function initMobilePhotoUploaderMode(roomId) {
         for (let attempt = 0; attempt < 3; attempt++) {
           if (attempt > 0) {
             if (progText) progText.textContent = `${i + 1} / ${totalFiles}장 재전송 중... (${attempt}/2)`;
-            await waitForConnection(5000);
+            await waitForConnection(6000);
           }
 
-          const ackPromise = new Promise((resolve) => {
-            const timer = setTimeout(() => {
-              ackWaiters.delete(photoId);
-              resolve({ type: 'timeout' });
-            }, 6500);
-            ackWaiters.set(photoId, (msg) => {
-              clearTimeout(timer);
-              resolve(msg);
-            });
+          let earlyResp = null;
+          let resolveAck = null;
+          let ackTimer = null;
+          const cleanupAck = () => {
+            if (ackTimer) {
+              clearTimeout(ackTimer);
+              ackTimer = null;
+            }
+            ackWaiters.delete(photoId);
+          };
+          ackWaiters.set(photoId, (msg) => {
+            cleanupAck();
+            if (resolveAck) {
+              resolveAck(msg);
+            } else {
+              earlyResp = msg;
+            }
           });
 
           for (let sIdx = 0; sIdx < seqsToSend.length; sIdx++) {
             const seq = seqsToSend[sIdx];
             const chunkData = ct.slice(seq * GALLERY_CHUNK_SIZE, (seq + 1) * GALLERY_CHUNK_SIZE);
-            await publishPacketAsync({
+            const packet = {
               type: 'photo_chunk',
               photoId,
               name: file.name || `photo_${i + 1}.jpg`,
@@ -7441,7 +7455,12 @@ async function initMobilePhotoUploaderMode(roomId) {
               seq,
               total: totalChunks,
               data: chunkData
-            });
+            };
+            let sentOk = await publishPacketAsync(packet);
+            if (!sentOk) {
+              await waitForConnection(6000);
+              await publishPacketAsync(packet);
+            }
             if (progBar) {
               const frac = attempt === 0 ? (sIdx + 1) / totalChunks : 0.92;
               const pct = Math.round(((i + Math.min(0.95, frac)) / totalFiles) * 100);
@@ -7450,7 +7469,7 @@ async function initMobilePhotoUploaderMode(roomId) {
             if (progText && attempt === 0) {
               progText.textContent = `${i + 1} / ${totalFiles}장 전송 중... (${sIdx + 1}/${totalChunks})`;
             }
-            if (seqsToSend.length > 1) await sleep(90);
+            if (seqsToSend.length > 1) await sleep(65);
           }
 
           await publishPacketAsync({
@@ -7459,7 +7478,16 @@ async function initMobilePhotoUploaderMode(roomId) {
             total: totalChunks
           });
 
-          const resp = await ackPromise;
+          // Start 8s ACK wait ONLY AFTER all chunks + commit have finished sending!
+          const resp = earlyResp || await new Promise((resolve) => {
+            resolveAck = resolve;
+            ackTimer = setTimeout(() => {
+              cleanupAck();
+              resolve({ type: 'timeout' });
+            }, 8000);
+          });
+          cleanupAck();
+
           if (resp && resp.type === 'photo_ack') {
             if (resp.ok !== false) {
               delivered = true;
