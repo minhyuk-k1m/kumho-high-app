@@ -5867,11 +5867,11 @@ const GALLERY_DB_NAME = 'KumhoPhotoDB';
 const GALLERY_DB_VERSION = 1;
 const GALLERY_STORE_NAME = 'photos';
 const GALLERY_MAX_PHOTOS = 30;
-const GALLERY_CHUNK_SIZE = 32000;
+const GALLERY_CHUNK_SIZE = 12000;
 const GALLERY_MQTT_BROKERS = [
-  'wss://api.sondahub.com/mqtt',        // Port 443 (school Wi-Fi firewall-safe)
-  'wss://broker.emqx.io:8084/mqtt',     // Port 8084 fallback
-  'wss://broker.hivemq.com:8884/mqtt'   // Port 8884 fallback #2
+  'wss://broker.hivemq.com:8884/mqtt',  // Verified real pub/sub, zero disconnect
+  'wss://test.mosquitto.org:8081/',     // Verified real pub/sub fallback
+  'wss://broker.emqx.io:8084/mqtt'      // Verified @ 12KB chunks fallback
 ];
 const GALLERY_CDN_QR_LIST = [
   'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js',
@@ -7064,15 +7064,6 @@ async function startGalleryQrSession() {
   };
   galleryQrSession = session;
 
-  // Same-browser tab channel (instant local testing & zero-latency fallback)
-  try {
-    const bc = new BroadcastChannel(`kumho_photo_room_${roomId}`);
-    session.bc = bc;
-    bc.onmessage = (e) => {
-      if (galleryQrSession === session) handleGalleryIncomingPacket(session, e.data);
-    };
-  } catch (_) {}
-
   // Lazy-load MQTT client and connect first so QR locks onto the exact connected broker
   try {
     await loadExternalScriptWithFallback(GALLERY_CDN_MQTT_LIST);
@@ -7228,14 +7219,8 @@ async function initMobilePhotoUploaderMode(roomId) {
     } catch (_) {}
   };
 
-  try {
-    bc = new BroadcastChannel(`kumho_photo_room_${roomId}`);
-    bc.onmessage = (e) => onIncomingAck(e.data);
-  } catch (_) {}
-
   const sendRoomPing = () => {
     const raw = JSON.stringify({ type: 'room_ping' });
-    try { bc?.postMessage(raw); } catch (_) {}
     try {
       if (mqttClient && mqttConnected) {
         mqttClient.publish(`kumho_sm_photo_v1/${roomId}/tx`, raw, { qos: 1 });
@@ -7465,7 +7450,7 @@ async function initMobilePhotoUploaderMode(roomId) {
             if (progText && attempt === 0) {
               progText.textContent = `${i + 1} / ${totalFiles}장 전송 중... (${sIdx + 1}/${totalChunks})`;
             }
-            if (seqsToSend.length > 1) await sleep(50);
+            if (seqsToSend.length > 1) await sleep(90);
           }
 
           await publishPacketAsync({
@@ -7484,12 +7469,12 @@ async function initMobilePhotoUploaderMode(roomId) {
           if (resp && resp.type === 'photo_nack' && Array.isArray(resp.missing) && resp.missing.length > 0) {
             seqsToSend = resp.missing.filter(k => k >= 0 && k < totalChunks);
             if (seqsToSend.length === 0) seqsToSend = Array.from({ length: totalChunks }, (_, idx) => idx);
-            await sleep(250);
+            await sleep(300);
             continue;
           }
           // Timeout: resend full chunk set after short pause
           seqsToSend = Array.from({ length: totalChunks }, (_, idx) => idx);
-          await sleep(400);
+          await sleep(500);
         }
       } catch (err) {
         console.warn('[MobileUploader] send failed:', err);
@@ -7501,7 +7486,7 @@ async function initMobilePhotoUploaderMode(roomId) {
         failedFiles.push(file);
       }
       if (progBar) progBar.style.width = `${Math.round(((i + 1) / totalFiles) * 100)}%`;
-      if (i < totalFiles - 1) await sleep(250);
+      if (i < totalFiles - 1) await sleep(400);
     }
 
     selectedFiles = failedFiles;
