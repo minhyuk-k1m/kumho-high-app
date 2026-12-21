@@ -1868,24 +1868,28 @@ html.is-smartphone #home-board.block-grid-board > .dashboard-widget-card {
 .demo-slot-new { animation: demoSlotNew 6s infinite; }
 
 @keyframes demoTargetSlot {
-  0%, 34% {
-    background-color: rgba(56, 189, 248, 0.14);
-    border-color: rgba(56, 189, 248, 0.4);
+  0%, 36% {
+    background-color: rgba(30, 41, 59, 0.55);
+    border-color: rgba(100, 116, 139, 0.65);
+    border-style: dashed;
     box-shadow: none;
   }
-  42%, 67% {
-    background-color: rgba(37, 99, 235, 0.28);
-    border-color: #3B82F6;
-    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.35);
+  44%, 67% {
+    background-color: rgba(16, 185, 129, 0.16);
+    border-color: #10B981;
+    border-style: dashed;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.25);
   }
   72%, 94% {
-    background-color: rgba(16, 185, 129, 0.22);
+    background-color: rgba(16, 185, 129, 0.24);
     border-color: #10B981;
+    border-style: solid;
     box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.3);
   }
   100% {
-    background-color: rgba(56, 189, 248, 0.14);
-    border-color: rgba(56, 189, 248, 0.4);
+    background-color: rgba(30, 41, 59, 0.55);
+    border-color: rgba(100, 116, 139, 0.65);
+    border-style: dashed;
     box-shadow: none;
   }
 }
@@ -1904,29 +1908,33 @@ html.is-smartphone #home-board.block-grid-board > .dashboard-widget-card {
   animation: demoPickBtn 6s infinite;
 }
 @keyframes demoPickBtn {
-  0%, 60% {
-    background-color: rgba(30, 41, 59, 0.85);
-    border-color: #334155;
-    color: #CBD5E1;
+  0%, 30% {
+    background-color: rgba(30, 41, 59, 0.9);
+    border-color: #475569;
+    color: #E2E8F0;
     transform: scale(1);
+    opacity: 1;
   }
-  66%, 72% {
+  38%, 66% {
     background-color: #1365C8;
     border-color: #60A5FA;
     color: #FFFFFF;
     transform: scale(0.96);
+    opacity: 1;
   }
-  76%, 94% {
-    background-color: rgba(16, 185, 129, 0.22);
-    border-color: #10B981;
+  72%, 94% {
+    background-color: rgba(16, 185, 129, 0.18);
+    border-color: rgba(16, 185, 129, 0.65);
     color: #A7F3D0;
     transform: scale(1);
+    opacity: 0.72;
   }
   100% {
-    background-color: rgba(30, 41, 59, 0.85);
-    border-color: #334155;
-    color: #CBD5E1;
+    background-color: rgba(30, 41, 59, 0.9);
+    border-color: #475569;
+    color: #E2E8F0;
     transform: scale(1);
+    opacity: 1;
   }
 }
 
@@ -1953,14 +1961,14 @@ html.is-smartphone #home-board.block-grid-board > .dashboard-widget-card {
 
 @keyframes demoCursorPath {
   0%   { left: 74%; top: 20%; opacity: 0; }
-  8%   { left: 91%; top: 10%; opacity: 1; }
-  22%  { left: 91%; top: 10%; opacity: 1; }
-  38%  { left: 80%; top: 49%; opacity: 1; }
-  50%  { left: 80%; top: 49%; opacity: 1; }
-  65%  { left: 20%; top: 82%; opacity: 1; }
-  78%  { left: 20%; top: 82%; opacity: 1; }
-  94%  { left: 78%; top: 49%; opacity: 0.9; }
-  100% { left: 78%; top: 49%; opacity: 0; }
+  8%   { left: 91%; top: 12%; opacity: 1; }
+  22%  { left: 91%; top: 12%; opacity: 1; }
+  36%  { left: 77%; top: 47%; opacity: 1; }
+  46%  { left: 77%; top: 47%; opacity: 1; }
+  66%  { left: 48%; top: 58%; opacity: 1; }
+  82%  { left: 48%; top: 58%; opacity: 1; }
+  94%  { left: 48%; top: 58%; opacity: 0.9; }
+  100% { left: 48%; top: 58%; opacity: 0; }
 }
 @keyframes demoClickRipple {
   0%, 13%, 23%, 39%, 49%, 64%, 74%, 100% { opacity: 0; transform: scale(0.4); }

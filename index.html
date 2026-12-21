@@ -52,7 +52,7 @@
   <script src="https://unpkg.com/lucide@latest" defer onload="if(window.lucide)window.lucide.createIcons()"></script>
 
   <!-- Custom Styles -->
-  <link rel="stylesheet" href="styles.css?v=20261221n">
+  <link rel="stylesheet" href="styles.css?v=20261221p">
   <script>
     (function() {
       try {
@@ -1564,74 +1564,90 @@
   </div>
 
 
-  <!-- MODAL: Update Onboarding Notice (업데이트 안내 및 위젯 설정 가이드) -->
+  <!-- MODAL: Update Onboarding Notice (업데이트 안내 및 주요 신규 기능 가이드) -->
   <div id="modal-update-notice" class="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm hidden flex items-center justify-center p-3 sm:p-4">
     <div class="bg-white dark:bg-slate-800 rounded-3xl max-w-xl w-full max-h-[92vh] overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-700 flex flex-col animate-scaleUp">
       <!-- Header -->
       <div class="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-700/80 flex items-center justify-between shrink-0">
-        <div class="flex items-center space-x-2.5">
+        <div class="flex items-center space-x-2.5 min-w-0">
           <div class="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-xs shrink-0">
             <i data-lucide="sparkles" class="w-5 h-5"></i>
           </div>
-          <div>
-            <div class="flex items-center gap-1.5">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
               <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-brand-50 dark:bg-brand-900/60 text-brand-700 dark:text-brand-300 border border-brand-200/80 dark:border-brand-700">NEW UPDATE</span>
-              <h3 class="text-base font-extrabold text-slate-900 dark:text-white">금호고 스쿨메이트 업데이트 안내</h3>
+              <h3 class="text-base font-extrabold text-slate-900 dark:text-white truncate">금호고 스쿨메이트 대규모 업데이트</h3>
             </div>
-            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">이제 전광판 위젯을 우리 반 스타일대로 자유롭게 바꿀 수 있어요!</p>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">블록 위젯 배치 · 우리반 사진첩 · 2학년 출시 · 크리스마스 효과까지!</p>
           </div>
         </div>
-        <button type="button" id="btn-update-notice-x" class="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg cursor-pointer" title="닫기">
+        <button type="button" id="btn-update-notice-x" class="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg cursor-pointer shrink-0" title="닫기">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
 
       <!-- Body -->
-      <div class="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
-        <!-- 움직이는 위젯 설정 애니메이션 가이드 -->
-        <div class="update-demo-stage rounded-2xl bg-slate-900 border border-slate-700/80 p-3.5 relative overflow-hidden select-none" aria-label="위젯 설정 방법 움직이는 가이드">
+      <div class="p-4 sm:p-5 overflow-y-auto space-y-3.5 flex-1">
+        <!-- 움직이는 블록 블라스트형 위젯 배치 애니메이션 가이드 -->
+        <div class="update-demo-stage rounded-2xl bg-slate-900 border border-slate-700/80 p-3.5 relative overflow-hidden select-none" aria-label="블록형 위젯 배치 방법 움직이는 가이드">
           <!-- 상단 가상 헤더 & 단계 표시 -->
-          <div class="flex items-center justify-between mb-2.5 pb-2 border-b border-slate-800">
-            <div class="flex items-center gap-1.5">
+          <div class="flex items-center justify-between mb-2.5 pb-2 border-b border-slate-800 gap-2">
+            <div class="flex items-center gap-1.5 shrink-0">
               <span class="w-2 h-2 rounded-full bg-brand-400"></span>
-              <span class="text-[11px] font-extrabold text-white">금호고 스쿨메이트</span>
+              <span class="text-[11px] font-extrabold text-white">3×6 블록 위젯 배치</span>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
               <span class="update-demo-step-pill text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-brand-600/90 text-white">
                 <span class="demo-step-t1">① 설정(⚙️) → 위젯 배치 열기</span>
-                <span class="demo-step-t2">② 바꿀 전광판 칸 선택</span>
-                <span class="demo-step-t3">③ 원하는 위젯 클릭 · 즉시 적용!</span>
+                <span class="demo-step-t2">② 오른쪽 블록을 보드로 드래그</span>
+                <span class="demo-step-t3">③ 빈 칸에 착! 전광판 즉시 완성</span>
               </span>
-              <span class="update-demo-gear-btn w-6 h-6 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center text-[11px]">⚙️</span>
+              <span class="update-demo-gear-btn w-6 h-6 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center text-[11px] shrink-0">⚙️</span>
             </div>
           </div>
 
-          <!-- 중앙 가상 3열 전광판 미니 프리뷰 -->
-          <div class="grid grid-cols-3 gap-2 mb-2.5">
-            <div class="flex flex-col gap-1.5">
-              <div class="rounded-lg bg-slate-800/90 border border-slate-700/80 px-2 py-1.5 text-[10px] font-bold text-slate-300 truncate">실시간 교시</div>
-              <div class="rounded-lg bg-slate-800/90 border border-slate-700/80 px-2 py-4 text-[10px] font-bold text-slate-300 text-center">오늘 시간표</div>
-            </div>
-            <div class="flex flex-col gap-1.5">
-              <div class="rounded-lg bg-slate-800/90 border border-slate-700/80 px-2 py-1.5 text-[10px] font-bold text-slate-300 truncate">날짜 · 시계</div>
-              <div class="rounded-lg bg-slate-800/90 border border-slate-700/80 px-2 py-4 text-[10px] font-bold text-slate-300 text-center">오늘의 급식</div>
-            </div>
-            <div class="flex flex-col gap-1.5">
-              <div class="rounded-lg bg-brand-700/80 border border-brand-500/70 px-2 py-1.5 text-[10px] font-extrabold text-white truncate">🎯 주요 D-Day</div>
-              <!-- 교체 애니메이션 대상 칸 (우측 중단) -->
-              <div class="update-demo-target-slot rounded-lg px-2 py-1.5 text-[10px] font-extrabold border-2 relative overflow-hidden">
-                <span class="demo-slot-old text-sky-200 truncate block">⛅ 실시간 날씨</span>
-                <span class="demo-slot-new text-emerald-200 truncate block">📝 수행평가 알리미</span>
+          <!-- 좌측 3x6 보드 + 우측 위젯 블록 트레이 미니 프리뷰 -->
+          <div class="grid grid-cols-12 gap-2.5 items-stretch">
+            <!-- 좌측: 3x6 블록 보드 -->
+            <div class="col-span-7 rounded-xl bg-slate-950/70 border border-slate-800 p-2 grid grid-cols-3 gap-1.5">
+              <div class="flex flex-col gap-1">
+                <div class="rounded-md bg-slate-800/90 border border-slate-700/80 px-1.5 py-1 text-[9px] font-bold text-slate-300 truncate text-center">교시</div>
+                <div class="flex-1 rounded-md bg-slate-800/90 border border-slate-700/80 px-1 py-3 text-[9px] font-bold text-slate-300 flex items-center justify-center text-center leading-tight">오늘<br>시간표</div>
               </div>
-              <div class="rounded-lg bg-slate-800/90 border border-slate-700/80 px-2 py-1.5 text-[10px] font-bold text-slate-300 truncate">📅 학사일정</div>
+              <div class="flex flex-col gap-1">
+                <div class="rounded-md bg-slate-800/90 border border-slate-700/80 px-1.5 py-1 text-[9px] font-bold text-slate-300 truncate text-center">시계</div>
+                <div class="flex-1 rounded-md bg-slate-800/90 border border-slate-700/80 px-1 py-3 text-[9px] font-bold text-slate-300 flex items-center justify-center text-center leading-tight">오늘의<br>급식</div>
+              </div>
+              <div class="flex flex-col gap-1">
+                <div class="rounded-md bg-brand-700/80 border border-brand-500/70 px-1 py-1.5 text-[9px] font-extrabold text-white truncate text-center">D-Day</div>
+                <!-- 빈 칸 → 블록 착! 애니메이션 슬롯 -->
+                <div class="update-demo-target-slot flex-1 rounded-md px-1 py-2 text-[9px] font-extrabold border-2 border-dashed relative overflow-hidden">
+                  <span class="demo-slot-old text-slate-400 truncate block text-center">빈 칸 (1×2)</span>
+                  <span class="demo-slot-new text-emerald-200 truncate block text-center">📸 사진첩</span>
+                </div>
+                <div class="rounded-md bg-slate-800/90 border border-slate-700/80 px-1 py-1.5 text-[9px] font-bold text-slate-300 truncate text-center">⛅ 날씨</div>
+              </div>
             </div>
-          </div>
 
-          <!-- 하단 가상 위젯 선택 바 -->
-          <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-800">
-            <div class="update-demo-pick-btn rounded-lg px-2 py-1.5 text-[10px] font-extrabold border text-center truncate">📝 수행평가 알리미</div>
-            <div class="rounded-lg bg-slate-800/80 border border-slate-700/70 px-2 py-1.5 text-[10px] font-bold text-slate-400 text-center truncate">⏱️ 수업 타이머</div>
-            <div class="rounded-lg bg-slate-800/80 border border-slate-700/70 px-2 py-1.5 text-[10px] font-bold text-slate-400 text-center truncate">🎲 번호 추첨기</div>
+            <!-- 우측: 위젯 블록 트레이 -->
+            <div class="col-span-5 rounded-xl bg-slate-950/50 border border-slate-800 p-2 flex flex-col gap-1.5 justify-between">
+              <div class="text-[9px] font-extrabold text-slate-400 flex items-center justify-between">
+                <span>위젯 블록</span>
+                <span class="text-brand-400">드래그 · 탭</span>
+              </div>
+              <div class="update-demo-pick-btn rounded-lg px-2 py-1.5 text-[10px] font-extrabold border flex items-center justify-between gap-1">
+                <span class="truncate">📸 사진첩</span>
+                <span class="text-[9px] opacity-80 shrink-0">1×2</span>
+              </div>
+              <div class="rounded-lg bg-slate-800/80 border border-slate-700/70 px-2 py-1.5 text-[10px] font-bold text-slate-400 flex items-center justify-between gap-1">
+                <span class="truncate">📝 수행평가</span>
+                <span class="text-[9px] opacity-70 shrink-0">1×2</span>
+              </div>
+              <div class="rounded-lg bg-slate-800/80 border border-slate-700/70 px-2 py-1.5 text-[10px] font-bold text-slate-400 flex items-center justify-between gap-1">
+                <span class="truncate">⏱️ 타이머</span>
+                <span class="text-[9px] opacity-70 shrink-0">1×2</span>
+              </div>
+            </div>
           </div>
 
           <!-- 움직이는 가상 마우스 커서 + 클릭 파동 -->
@@ -1643,47 +1659,73 @@
           </div>
         </div>
 
-        <!-- 핵심 사용 방법 3단계 요약 -->
-        <div class="space-y-2 text-xs">
-          <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/70 dark:border-slate-700">
-            <span class="w-5 h-5 rounded-full bg-brand-600 text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">1</span>
-            <p class="text-slate-700 dark:text-slate-200 leading-relaxed">
-              우측 상단 <strong class="text-slate-900 dark:text-white">설정(⚙️) → 대시보드 위젯 배치</strong>로 들어가면 전광판 미리보기가 나타납니다.
-            </p>
+        <!-- 주요 업데이트 4가지 카드 요약 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+          <!-- 1. 블록 블라스트형 위젯 배치 -->
+          <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/80 dark:border-slate-700 flex items-start gap-2.5">
+            <div class="w-7 h-7 rounded-lg bg-brand-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+              <i data-lucide="layout-grid" class="w-4 h-4"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="font-extrabold text-slate-900 dark:text-white">블록형 위젯 배치 &amp; 미리보기</div>
+              <p class="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed mt-0.5">
+                고정 크기 <strong>3×6 보드</strong>에 블록을 끌어 끼워 넣고 <strong>미리보기(👁)</strong>와 추천 모드로 간편하게 꾸밀 수 있어요. 날씨·미세먼지를 통합하고 상단 명언을 고정했습니다.
+              </p>
+            </div>
           </div>
-          <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/70 dark:border-slate-700">
-            <span class="w-5 h-5 rounded-full bg-brand-600 text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">2</span>
-            <p class="text-slate-700 dark:text-slate-200 leading-relaxed">
-              미리보기에서 <strong class="text-slate-900 dark:text-white">바꿀 칸을 클릭</strong>한 뒤 아래 목록에서 원하는 위젯(수행평가 모아보기, 타이머, 랜덤 추첨기, 알림장, 영단어 등)을 누르면 즉시 교체됩니다.
-            </p>
-          </div>
-          <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/70 dark:border-slate-700">
-            <span class="w-5 h-5 rounded-full bg-brand-600 text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5">3</span>
-            <p class="text-slate-700 dark:text-slate-200 leading-relaxed">
-              <strong class="text-slate-900 dark:text-white">추천 모드(기본 표준 · 학급 운영 · 학습 집중)</strong> 버튼으로 전광판 구성을 한 번에 바꿀 수도 있습니다.
-            </p>
-          </div>
-        </div>
 
-        <!-- 별도 안내: 시간표 변동 시 수정 기능 추가 -->
-        <div class="p-3 rounded-2xl bg-brand-50/75 dark:bg-brand-950/40 border border-brand-200/80 dark:border-brand-800/70 flex items-start gap-2.5 text-xs">
-          <div class="w-7 h-7 rounded-lg bg-brand-600 text-white flex items-center justify-center shrink-0 mt-0.5">
-            <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+          <!-- 2. 우리반 사진첩 -->
+          <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/80 dark:border-slate-700 flex items-start gap-2.5">
+            <div class="w-7 h-7 rounded-lg bg-rose-500 text-white flex items-center justify-center shrink-0 mt-0.5">
+              <i data-lucide="images" class="w-4 h-4"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="font-extrabold text-slate-900 dark:text-white">우리반 사진첩 (QR · 올린 사람)</div>
+              <p class="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed mt-0.5">
+                기기 추가 및 <strong>스마트폰 QR 다중 전송</strong>, 길게 눌러 자르기를 지원하며 좌측 상단에 <strong>올린 사람 · 업로드 시간</strong>이 작게 표시됩니다.
+              </p>
+            </div>
           </div>
-          <div class="min-w-0">
-            <div class="font-extrabold text-brand-800 dark:text-brand-200">시간표 수정 기능 추가</div>
-            <p class="text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed mt-0.5">
-              보강이나 수업 교체 등으로 시간표가 바뀌는 경우를 대비해, 시간표의 각 교시를 눌러 <strong>[시간표 수정]</strong> 버튼으로 바뀐 <strong>과목명</strong>을 직접 수정(이번 주만 변경 / 매주 고정 변경)할 수 있도록 추가했습니다.
-            </p>
+
+          <!-- 3. 2학년 출시 & 정규시간표·이동수업 -->
+          <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200/80 dark:border-slate-700 flex items-start gap-2.5">
+            <div class="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+              <i data-lucide="calendar-clock" class="w-4 h-4"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="font-extrabold text-slate-900 dark:text-white">2학년 출시 &amp; 시간표 업그레이드</div>
+              <p class="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed mt-0.5">
+                <strong>2학년 학급·시험 일정</strong>이 열렸고, 전 학급 2학기 시간표·선생님 자동 반영, 2학년 <strong>이동수업 교실 안내</strong>, 교시별 과목·선생님 수정을 지원합니다.
+              </p>
+            </div>
+          </div>
+
+          <!-- 4. 크리스마스 시즌 효과 -->
+          <div class="p-3 rounded-2xl bg-sky-50/80 dark:bg-sky-950/35 border border-sky-200/80 dark:border-sky-800/70 flex items-start gap-2.5">
+            <div class="w-7 h-7 rounded-lg bg-sky-500 text-white flex items-center justify-center shrink-0 mt-0.5">
+              <i data-lucide="snowflake" class="w-4 h-4"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="font-extrabold text-slate-900 dark:text-white">크리스마스 시즌 이펙트</div>
+              <p class="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed mt-0.5">
+                기존 테마 색감은 유지하면서 화면 <strong>함박눈 · 위젯 위 눈 쌓임 · 겨울 줄 장식</strong> 효과를 설정에서 자유롭게 켜고 끌 수 있어요.
+              </p>
+            </div>
           </div>
         </div>
       </div>
 
       <!-- Footer -->
       <div class="p-4 border-t border-slate-100 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/80 flex items-center justify-between gap-2 shrink-0 flex-wrap">
-        <button type="button" id="btn-update-notice-never" class="text-xs font-bold text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 px-2 py-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-700/60 transition cursor-pointer">
-          다시 보지 않기
-        </button>
+        <div class="flex items-center gap-1">
+          <button type="button" id="btn-update-notice-never" class="text-xs font-bold text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 px-2 py-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-700/60 transition cursor-pointer">
+            다시 보지 않기
+          </button>
+          <span class="text-slate-300 dark:text-slate-600 text-xs select-none" aria-hidden="true">|</span>
+          <button type="button" id="btn-update-notice-today" class="text-xs font-bold text-slate-500 hover:text-brand-600 dark:text-slate-400 dark:hover:text-brand-400 px-2 py-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-700/60 transition cursor-pointer">
+            오늘 보지 않기
+          </button>
+        </div>
         <div class="flex items-center gap-2">
           <button type="button" id="btn-update-notice-close" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-600 transition cursor-pointer">
             닫기
@@ -1909,6 +1951,6 @@
   </div>
 
   <!-- Main JavaScript -->
-  <script src="app.js?v=20261221n"></script>
+  <script src="app.js?v=20261221p"></script>
 </body>
 </html>

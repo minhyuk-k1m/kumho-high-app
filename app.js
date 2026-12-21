@@ -5905,12 +5905,26 @@ function initAutonomousWidgets() {
   renderCustomLinksWidget();
 }
 
-// 12-C. 업데이트 온보딩 알림판 (최초 접속 시 표시 + 다시 보지 않기 영구 저장)
-const UPDATE_NOTICE_DISMISS_KEY = 'kumho_update_notice_dismissed_v20261216';
+// 12-C. 업데이트 온보딩 알림판 (최초 접속 시 표시 + 다시 보지 않기 / 오늘 보지 않기 저장)
+const UPDATE_NOTICE_DISMISS_KEY = 'kumho_update_notice_dismissed_v20261221';
+const UPDATE_NOTICE_HIDE_TODAY_KEY = 'kumho_update_notice_hide_date_v20261221';
+
+function getUpdateNoticeTodayKey() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 function initUpdateNoticeModal() {
   const modal = document.getElementById('modal-update-notice');
   if (!modal) return;
+
+  // 이전 버전의 '다시 보지 않기' 키는 정리하여 이번 대규모 업데이트가 모든 전자칠판에 새로 표시되도록 보장
+  try {
+    localStorage.removeItem('kumho_update_notice_dismissed_v20261216');
+  } catch (e) {}
 
   const closeOnly = () => closeModal('modal-update-notice');
 
@@ -5922,7 +5936,15 @@ function initUpdateNoticeModal() {
       localStorage.setItem(UPDATE_NOTICE_DISMISS_KEY, '1');
     } catch (e) {}
     closeModal('modal-update-notice');
-    showToast('이 전광판에서는 업데이트 안내를 다시 표시하지 않습니다.');
+    showToast('이 전광판에서는 이번 업데이트 안내를 다시 표시하지 않습니다.');
+  });
+
+  document.getElementById('btn-update-notice-today')?.addEventListener('click', () => {
+    try {
+      localStorage.setItem(UPDATE_NOTICE_HIDE_TODAY_KEY, getUpdateNoticeTodayKey());
+    } catch (e) {}
+    closeModal('modal-update-notice');
+    showToast('오늘 하루 업데이트 안내를 표시하지 않습니다.');
   });
 
   document.getElementById('btn-update-notice-try-widgets')?.addEventListener('click', () => {
@@ -5932,11 +5954,13 @@ function initUpdateNoticeModal() {
   });
 
   let dismissed = false;
+  let hiddenToday = false;
   try {
     dismissed = localStorage.getItem(UPDATE_NOTICE_DISMISS_KEY) === '1';
+    hiddenToday = localStorage.getItem(UPDATE_NOTICE_HIDE_TODAY_KEY) === getUpdateNoticeTodayKey();
   } catch (e) {}
 
-  if (!dismissed) {
+  if (!dismissed && !hiddenToday) {
     setTimeout(() => {
       openModal('modal-update-notice');
       if (window.lucide) lucide.createIcons();
