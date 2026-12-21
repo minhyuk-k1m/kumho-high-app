@@ -5867,11 +5867,11 @@ const GALLERY_DB_NAME = 'KumhoPhotoDB';
 const GALLERY_DB_VERSION = 1;
 const GALLERY_STORE_NAME = 'photos';
 const GALLERY_MAX_PHOTOS = 30;
-const GALLERY_CHUNK_SIZE = 16000;
+const GALLERY_CHUNK_SIZE = 10000;
 const GALLERY_MQTT_BROKERS = [
-  'wss://broker.hivemq.com:8884/mqtt',  // Verified real pub/sub, zero disconnect
-  'wss://test.mosquitto.org:8081/',     // Verified real pub/sub fallback
-  'wss://broker.emqx.io:8084/mqtt'      // Verified @ 12KB chunks fallback
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://test.mosquitto.org:8081/'
 ];
 const GALLERY_CDN_QR_LIST = [
   'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js',
@@ -6838,18 +6838,26 @@ function setGalleryQrStatus(text, tone = 'amber') {
 
 function stopGalleryQrSession() {
   if (!galleryQrSession) return;
+  if (Array.isArray(galleryQrSession.mqttClients)) {
+    galleryQrSession.mqttClients.forEach(c => {
+      try { c?.end(true); } catch (_) {}
+    });
+  }
   try { galleryQrSession.mqttClient?.end(true); } catch (_) {}
   try { galleryQrSession.bc?.close(); } catch (_) {}
   if (galleryQrSession.fallbackTimer) clearTimeout(galleryQrSession.fallbackTimer);
   galleryQrSession = null;
 }
 
-function sendGalleryAck(session, ackMsg) {
+function sendGalleryAck(session, ackMsg, targetClient = null) {
   const raw = JSON.stringify(ackMsg);
   try { session.bc?.postMessage(raw); } catch (_) {}
+  const client = (targetClient && targetClient.connected)
+    ? targetClient
+    : (session.mqttClients || []).find(c => c && c.connected);
   try {
-    if (session.mqttClient && session.mqttClient.connected) {
-      session.mqttClient.publish(`kumho_sm_photo_v1/${session.roomId}/rx`, raw, { qos: 1 });
+    if (client && client.connected) {
+      client.publish(`kumho_sm_photo_v1/${session.roomId}/rx`, raw, { qos: 1 });
     }
   } catch (_) {}
 }
@@ -6872,16 +6880,16 @@ function finalizeIncomingPhoto(session, pid, entry) {
       galleryCurrentIndex = Math.max(0, galleryPhotos.length - 1);
       updateGalleryTrackPosition(true);
       showToast(`스마트폰 사진이 도착했습니다! (${session.receivedCount}장)`);
-      sendGalleryAck(session, { type: 'photo_ack', photoId: pid, ok: true });
+      sendGalleryAck(session, { type: 'photo_ack', photoId: pid, ok: true }, entry.sourceClient);
     } catch (err) {
       console.warn('[ClassGallery] Incoming photo decrypt/save failed:', err);
       setGalleryQrStatus(err?.message || '수신 복호화 오류 발생', 'rose');
-      sendGalleryAck(session, { type: 'photo_ack', photoId: pid, ok: false, error: err?.message || 'save_failed' });
+      sendGalleryAck(session, { type: 'photo_ack', photoId: pid, ok: false, error: err?.message || 'save_failed' }, entry.sourceClient);
     }
   });
 }
 
-async function handleGalleryIncomingPacket(session, rawMessage) {
+async function handleGalleryIncomingPacket(session, rawMessage, sourceClient = null) {
   let msg;
   try {
     msg = typeof rawMessage === 'string' ? JSON.parse(rawMessage) : rawMessage;
@@ -6907,9 +6915,12 @@ async function handleGalleryIncomingPacket(session, rawMessage) {
         received: 0,
         name: msg.name || 'qr_photo.jpg',
         mode: msg.mode || 'gcm-bin',
-        iv: msg.iv || ''
+        iv: msg.iv || '',
+        sourceClient
       };
       session.chunkBuffers.set(pid, entry);
+    } else if (sourceClient) {
+      entry.sourceClient = sourceClient;
     }
     if (entry.chunks[seq] === undefined) {
       entry.chunks[seq] = String(msg.data || '');
@@ -6927,7 +6938,7 @@ async function handleGalleryIncomingPacket(session, rawMessage) {
   }
 
   if (msg.type === 'room_ping') {
-    sendGalleryAck(session, { type: 'room_pong' });
+    sendGalleryAck(session, { type: 'room_pong' }, sourceClient);
     if (session.receivedCount === 0) {
       setGalleryQrStatus('스마트폰 연결됨! 사진 전송 대기 중', 'emerald');
     }
@@ -6939,7 +6950,7 @@ async function handleGalleryIncomingPacket(session, rawMessage) {
     const total = Number(msg.total || 0);
     if (!pid || total <= 0) return;
     if (session.seenPhotoIds.has(pid)) {
-      sendGalleryAck(session, { type: 'photo_ack', photoId: pid, ok: true });
+      sendGalleryAck(session, { type: 'photo_ack', photoId: pid, ok: true }, sourceClient);
       return;
     }
     const entry = session.chunkBuffers.get(pid);
@@ -6948,16 +6959,17 @@ async function handleGalleryIncomingPacket(session, rawMessage) {
       if (!entry || entry.chunks[k] === undefined) missing.push(k);
     }
     if (entry && missing.length === 0) {
+      if (sourceClient) entry.sourceClient = sourceClient;
       finalizeIncomingPhoto(session, pid, entry);
     } else {
-      sendGalleryAck(session, { type: 'photo_nack', photoId: pid, missing });
+      sendGalleryAck(session, { type: 'photo_nack', photoId: pid, missing }, sourceClient);
     }
   }
 }
 
-function buildGalleryUploadUrl(roomId, brokerIdx, keyB64) {
+function buildGalleryUploadUrl(roomId, keyB64) {
   const baseUrl = window.location.href.split('#')[0].split('?')[0];
-  return `${baseUrl}?photo_room=${encodeURIComponent(roomId)}&b=${brokerIdx}#k=${encodeURIComponent(keyB64)}`;
+  return `${baseUrl}?photo_room=${encodeURIComponent(roomId)}#k=${encodeURIComponent(keyB64)}`;
 }
 
 async function renderQrSvgToWrap(url) {
@@ -6976,63 +6988,60 @@ async function renderQrSvgToWrap(url) {
   }
 }
 
-function connectReceiverMqttBroker(session, brokerIdx) {
-  if (galleryQrSession !== session) return;
-  const brokerUrl = GALLERY_MQTT_BROKERS[brokerIdx];
-  if (!brokerUrl || typeof window.mqtt === 'undefined') return;
+function connectReceiverAllBrokers(session) {
+  if (galleryQrSession !== session || typeof window.mqtt === 'undefined') return;
 
-  try { session.mqttClient?.end(true); } catch (_) {}
-  if (session.fallbackTimer) clearTimeout(session.fallbackTimer);
-
-  session.brokerIdx = brokerIdx;
-  const client = window.mqtt.connect(brokerUrl, {
-    clientId: `kumho_rx_${session.roomId}_${Math.random().toString(36).slice(2, 6)}`,
-    clean: true,
-    reconnectPeriod: 1500,
-    keepalive: 30,
-    connectTimeout: 4000
-  });
-  session.mqttClient = client;
-
-  let connectedOnce = false;
-  const tryNextBroker = () => {
-    if (connectedOnce || galleryQrSession !== session) return;
-    if (brokerIdx + 1 < GALLERY_MQTT_BROKERS.length) {
-      connectReceiverMqttBroker(session, brokerIdx + 1);
-    } else {
-      setGalleryQrStatus('연결이 지연되고 있습니다. 잠시 후 QR 재발급을 눌러주세요', 'rose');
+  session.fallbackTimer = setTimeout(() => {
+    if (galleryQrSession === session && session.connectedCount === 0) {
+      setGalleryQrStatus('서버 연결이 지연되고 있습니다. 잠시 후 QR 재발급을 눌러주세요', 'rose');
     }
-  };
+  }, 10000);
 
-  if (brokerIdx + 1 < GALLERY_MQTT_BROKERS.length) {
-    session.fallbackTimer = setTimeout(tryNextBroker, 3500);
-  }
-
-  client.on('connect', () => {
-    connectedOnce = true;
-    if (session.fallbackTimer) clearTimeout(session.fallbackTimer);
-    if (galleryQrSession !== session) {
-      try { client.end(true); } catch (_) {}
+  GALLERY_MQTT_BROKERS.forEach((brokerUrl, idx) => {
+    let client;
+    try {
+      client = window.mqtt.connect(brokerUrl, {
+        clientId: `kumho_rx_${session.roomId}_b${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        clean: true,
+        reconnectPeriod: 2000,
+        keepalive: 30,
+        connectTimeout: 8000
+      });
+    } catch (_) {
       return;
     }
-    client.subscribe(`kumho_sm_photo_v1/${session.roomId}/tx`, { qos: 1 }, (err) => {
-      if (!err && galleryQrSession === session) {
-        session.uploadUrl = buildGalleryUploadUrl(session.roomId, brokerIdx, session.keyB64);
-        renderQrSvgToWrap(session.uploadUrl);
-        setGalleryQrStatus(session.receivedCount > 0 ? `사진 수신 완료 (${session.receivedCount}장)` : '스캔 대기 중 (실시간 연결됨)', 'emerald');
+    session.mqttClients.push(client);
+
+    client.on('connect', () => {
+      if (galleryQrSession !== session) {
+        try { client.end(true); } catch (_) {}
+        return;
       }
+      client.subscribe(`kumho_sm_photo_v1/${session.roomId}/tx`, { qos: 1 }, (err) => {
+        if (err || galleryQrSession !== session) return;
+        session.connectedCount++;
+        if (session.fallbackTimer) {
+          clearTimeout(session.fallbackTimer);
+          session.fallbackTimer = null;
+        }
+        if (!session.qrRendered) {
+          session.qrRendered = true;
+          renderQrSvgToWrap(session.uploadUrl);
+          setGalleryQrStatus(session.receivedCount > 0 ? `사진 수신 완료 (${session.receivedCount}장)` : '스캔 대기 중 (실시간 연결됨)', 'emerald');
+        }
+      });
     });
-  });
 
-  client.on('message', (_topic, payload) => {
-    if (galleryQrSession !== session) return;
-    try {
-      handleGalleryIncomingPacket(session, payload.toString());
-    } catch (_) {}
-  });
+    client.on('message', (_topic, payload) => {
+      if (galleryQrSession !== session) return;
+      try {
+        handleGalleryIncomingPacket(session, payload.toString(), client);
+      } catch (_) {}
+    });
 
-  client.on('error', () => {
-    tryNextBroker();
+    client.on('error', () => {
+      // Other brokers continue running in parallel
+    });
   });
 }
 
@@ -7053,13 +7062,14 @@ async function startGalleryQrSession() {
 
   const roomId = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
   const keyB64 = generateGalleryRandomKey();
-  const uploadUrl = buildGalleryUploadUrl(roomId, 0, keyB64);
+  const uploadUrl = buildGalleryUploadUrl(roomId, keyB64);
 
   const session = {
     roomId,
     keyB64,
-    brokerIdx: 0,
-    mqttClient: null,
+    mqttClients: [],
+    connectedCount: 0,
+    qrRendered: false,
     bc: null,
     fallbackTimer: null,
     receivedCount: 0,
@@ -7070,11 +7080,11 @@ async function startGalleryQrSession() {
   };
   galleryQrSession = session;
 
-  // Lazy-load MQTT client and connect first so QR locks onto the exact connected broker
+  // Lazy-load MQTT client and connect all brokers in parallel (eliminates single-broker mismatch!)
   try {
     await loadExternalScriptWithFallback(GALLERY_CDN_MQTT_LIST);
     if (galleryQrSession === session) {
-      connectReceiverMqttBroker(session, 0);
+      connectReceiverAllBrokers(session);
     }
   } catch (err) {
     if (galleryQrSession === session) {
@@ -7200,21 +7210,39 @@ async function initMobilePhotoUploaderMode(roomId) {
   let mqttClient = null;
   let mqttConnected = false;
   let boardVerified = false;
-  let pingTimer = null;
+  let raceClients = [];
+  let raceTimers = [];
   const ackWaiters = new Map();
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
-  const onIncomingAck = (raw) => {
+  const clearRaceTimers = () => {
+    raceTimers.forEach(t => clearInterval(t));
+    raceTimers = [];
+  };
+
+  const lockWinningClient = (winner) => {
+    if (mqttClient === winner && boardVerified) return;
+    mqttClient = winner;
+    mqttConnected = Boolean(winner && winner.connected);
+    boardVerified = true;
+    clearRaceTimers();
+    raceClients.forEach(c => {
+      if (c && c !== winner) {
+        try { c.end(true); } catch (_) {}
+      }
+    });
+    raceClients = winner ? [winner] : [];
+    setStatus('전자칠판과 연결 완료! 사진을 선택하세요', 'emerald');
+  };
+
+  const onIncomingAck = (raw, sourceClient) => {
     try {
       const msg = typeof raw === 'string' ? JSON.parse(raw) : raw;
       if (!msg || !msg.type) return;
       if (msg.type === 'room_pong') {
-        boardVerified = true;
-        if (pingTimer) {
-          clearInterval(pingTimer);
-          pingTimer = null;
+        if (!boardVerified && sourceClient) {
+          lockWinningClient(sourceClient);
         }
-        setStatus('전자칠판과 연결 완료! 사진을 선택하세요', 'emerald');
         return;
       }
       if ((msg.type === 'photo_ack' || msg.type === 'photo_nack') && msg.photoId && ackWaiters.has(msg.photoId)) {
@@ -7225,72 +7253,90 @@ async function initMobilePhotoUploaderMode(roomId) {
     } catch (_) {}
   };
 
-  const sendRoomPing = () => {
-    const raw = JSON.stringify({ type: 'room_ping' });
-    try {
-      if (mqttClient && mqttConnected) {
-        mqttClient.publish(`kumho_sm_photo_v1/${roomId}/tx`, raw, { qos: 1 });
-      }
-    } catch (_) {}
-  };
-
-  // Connect to the exact broker encoded in ?b= (auto-reconnect survives gallery picker backgrounding)
+  // Race all 3 brokers in parallel; whichever completes room_ping -> room_pong first wins!
   const connectTxMqtt = async () => {
+    setStatus('전송 모듈 불러오는 중...', 'amber');
     try {
       await loadExternalScriptWithFallback(GALLERY_CDN_MQTT_LIST);
-      const brokerUrl = GALLERY_MQTT_BROKERS[initialBrokerIdx];
-      if (!brokerUrl || typeof window.mqtt === 'undefined') return;
+      if (typeof window.mqtt === 'undefined') throw new Error('mqtt missing');
+    } catch (_) {
+      setStatus('전송 모듈 로드 실패 - 인터넷을 확인하세요', 'rose');
+      return;
+    }
 
-      const client = window.mqtt.connect(brokerUrl, {
-        clientId: `kumho_tx_${roomId}_${Math.random().toString(36).slice(2, 6)}`,
-        clean: true,
-        reconnectPeriod: 1500,
-        keepalive: 30,
-        connectTimeout: 6000
-      });
-      mqttClient = client;
+    setStatus('전자칠판 찾는 중...', 'amber');
+    let anyBrokerConnected = false;
+
+    const raceTimeout = setTimeout(() => {
+      if (boardVerified) return;
+      const fallbackConnected = raceClients.find(c => c && c.connected);
+      if (fallbackConnected) {
+        mqttClient = fallbackConnected;
+        mqttConnected = true;
+        setStatus('전자칠판 응답 대기 중 (QR 창이 열려 있는지 확인하세요)', 'amber');
+      } else {
+        setStatus('연결 오류 - 인터넷을 확인하고 새로고침하세요', 'rose');
+      }
+    }, 11000);
+
+    GALLERY_MQTT_BROKERS.forEach((brokerUrl, idx) => {
+      let client;
+      try {
+        client = window.mqtt.connect(brokerUrl, {
+          clientId: `kumho_tx_${roomId}_b${idx}_${Math.random().toString(36).slice(2, 6)}`,
+          clean: true,
+          reconnectPeriod: 2000,
+          keepalive: 30,
+          connectTimeout: 8000
+        });
+      } catch (_) {
+        return;
+      }
+      raceClients.push(client);
 
       client.on('connect', () => {
-        if (mqttClient !== client) return;
-        mqttConnected = true;
+        if (boardVerified && mqttClient !== client) {
+          try { client.end(true); } catch (_) {}
+          return;
+        }
+        anyBrokerConnected = true;
+        if (mqttClient === client) {
+          mqttConnected = true;
+        }
         client.subscribe(`kumho_sm_photo_v1/${roomId}/rx`, { qos: 1 }, () => {
+          if (boardVerified && mqttClient !== client) return;
           if (!boardVerified) {
-            setStatus('전자칠판 응답 확인 중...', 'amber');
-            sendRoomPing();
-            if (!pingTimer) {
-              let attempts = 0;
-              pingTimer = setInterval(() => {
-                attempts++;
-                if (boardVerified || attempts >= 4) {
-                  clearInterval(pingTimer);
-                  pingTimer = null;
-                  if (!boardVerified && mqttConnected) {
-                    setStatus('전자칠판과 실시간 연결됨', 'emerald');
-                  }
-                  return;
-                }
-                sendRoomPing();
-              }, 2200);
-            }
+            const pingRaw = JSON.stringify({ type: 'room_ping', b: idx });
+            try { client.publish(`kumho_sm_photo_v1/${roomId}/tx`, pingRaw, { qos: 1 }); } catch (_) {}
+            let tries = 0;
+            const t = setInterval(() => {
+              tries++;
+              if (boardVerified || tries >= 4 || !client.connected) {
+                clearInterval(t);
+                return;
+              }
+              try { client.publish(`kumho_sm_photo_v1/${roomId}/tx`, pingRaw, { qos: 1 }); } catch (_) {}
+            }, 2000);
+            raceTimers.push(t);
           }
         });
       });
+
       client.on('close', () => {
         if (mqttClient === client) mqttConnected = false;
       });
       client.on('offline', () => {
         if (mqttClient === client) mqttConnected = false;
       });
-      client.on('message', (_topic, payload) => onIncomingAck(payload.toString()));
-      client.on('error', () => {
-        if (mqttClient !== client) return;
-        if (!mqttConnected && !bc) {
-          setStatus('연결 오류 - 전자칠판에서 QR을 다시 열어주세요', 'rose');
-        }
+      client.on('message', (_topic, payload) => {
+        if (boardVerified && mqttClient !== client) return;
+        clearTimeout(raceTimeout);
+        onIncomingAck(payload.toString(), client);
       });
-    } catch (_) {
-      if (!bc) setStatus('전송 모듈 로드 실패 - 인터넷을 확인하세요', 'rose');
-    }
+      client.on('error', () => {
+        // Other brokers keep racing
+      });
+    });
   };
   connectTxMqtt();
 
@@ -7469,7 +7515,7 @@ async function initMobilePhotoUploaderMode(roomId) {
             if (progText && attempt === 0) {
               progText.textContent = `${i + 1} / ${totalFiles}장 전송 중... (${sIdx + 1}/${totalChunks})`;
             }
-            if (seqsToSend.length > 1) await sleep(65);
+            if (seqsToSend.length > 1) await sleep(80);
           }
 
           await publishPacketAsync({
