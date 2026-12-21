@@ -298,7 +298,7 @@ function loadPreferences() {
       state.studentProfile = { ...state.studentProfile, ...parsed };
       let g = parseInt(state.studentProfile.grade, 10) || 1;
       let c = parseInt(state.studentProfile.classNm, 10) || 1;
-      if (g !== 1) g = 1;
+      if (g !== 1 && g !== 2) g = 1;
       if (c < 1 || c > 9) c = 1;
       state.selectedGrade = g;
       state.selectedClass = c;
@@ -310,7 +310,7 @@ function loadPreferences() {
       const savedClass = localStorage.getItem('kumho_my_class');
       if (savedGrade) {
         let g = parseInt(savedGrade, 10) || 1;
-        if (g !== 1) g = 1;
+        if (g !== 1 && g !== 2) g = 1;
         state.selectedGrade = g;
         state.studentProfile.grade = g;
       }
@@ -776,30 +776,26 @@ function setSlotActiveTag(tag) {
   }
 }
 
-// 공강, 수요일 6~7교시(자율·자치활동), 진로활동 시간에는 담당 선생님 추가/표시 제외 판별 함수
-function isTeacherDisabledSlot(subject, dayIndex, perio) {
-  const s = (subject || '').trim();
-  const d = parseInt(dayIndex, 10);
-  const p = parseInt(perio, 10);
-  // 1) 공강 시간
-  if (s === '공강' || s.includes('공강')) return true;
-  // 2) 수요일(dayIndex=3) 6~7교시 또는 자율·자치활동
-  if ((d === 3 && (p === 6 || p === 7)) || s.includes('자율·자치') || s.includes('자율자치')) return true;
-  // 3) 진로활동 (월요일 1교시 등)
-  if (s.includes('진로활동')) return true;
-  return false;
+// 공식 시간표 내장 담당 선생님 표시 포맷 헬퍼 (이동수업 선택군 코드는 '선택 A' 형태로, 선생님 성함은 '000T' 형태로 표시)
+function formatOfficialTeacherDisplay(raw) {
+  const t = (raw || '').trim();
+  if (!t) return '';
+  if (/^([A-F]|전[AB])$/.test(t)) return `선택 ${t}`;
+  if (t.endsWith('T') || t.endsWith('t')) return t;
+  return `${t}T`;
 }
 
 function getEffectiveSlotOverride(meta, weekMonday) {
-  if (!meta) return { customSubject: '', teacher: '', hasWeeklyOverride: false, isSubjectModified: false };
+  if (!meta) return { customSubject: '', customTeacher: '', hasWeeklyOverride: false, isSubjectModified: false, isTeacherModified: false };
   const wk = (meta.weeklyOverrides && weekMonday && meta.weeklyOverrides[weekMonday]) || null;
   const customSubject = (wk && wk.subject !== undefined) ? wk.subject : (meta.customSubject || '');
-  const teacher = (wk && wk.teacher !== undefined) ? wk.teacher : (meta.teacher || '');
+  const customTeacher = (wk && wk.teacher !== undefined) ? wk.teacher : (meta.teacher || '');
   return {
     customSubject: (customSubject || '').trim(),
-    teacher: (teacher || '').trim(),
+    customTeacher: (customTeacher || '').trim(),
     hasWeeklyOverride: !!wk,
-    isSubjectModified: Boolean((customSubject || '').trim())
+    isSubjectModified: Boolean((customSubject || '').trim()),
+    isTeacherModified: Boolean((customTeacher || '').trim())
   };
 }
 
@@ -823,10 +819,17 @@ function openTimetableSlotModal(slotKey, grade, classNm, dayIndex, dayName, peri
   const subj = (subject ? decodeURIComponent(subject) : '수업');
   const key = slotKey || `g${g}_c${c}_d${dIdx}_p${p}`;
   const currentWeekMonday = weekMonday || (state.timetableMonday ? formatDateYYYYMMDD(state.timetableMonday) : formatDateYYYYMMDD(getMondayOfWeek(state.currentDate)));
-  const originalSubj = getSupplementalSubject(g, c, dIdx - 1, p);
+  const officialSlot = getOfficialSlotData(g, c, dIdx - 1, p);
+  const originalSubj = officialSlot.subject;
+  const officialTeacher = officialSlot.teacher || '';
+  const movingInfo = getGrade2MovingClassInfo(g, c, dIdx - 1, p);
   const meta = (state.customTimetableMeta && state.customTimetableMeta[key]) || {};
   const eff = getEffectiveSlotOverride(meta, currentWeekMonday);
-  const initialScope = (meta.weeklyOverrides && meta.weeklyOverrides[currentWeekMonday]) ? 'week' : (meta.customSubject ? 'permanent' : 'week');
+  const effectiveSubj = eff.customSubject || subj;
+  const effectiveTeacherRaw = eff.customTeacher || officialTeacher;
+  const effectiveTeacherDisplay = formatOfficialTeacherDisplay(effectiveTeacherRaw);
+  const isModified = eff.isSubjectModified || eff.isTeacherModified;
+  const initialScope = (meta.weeklyOverrides && meta.weeklyOverrides[currentWeekMonday]) ? 'week' : ((meta.customSubject || meta.teacher) ? 'permanent' : 'week');
 
   currentActiveSlot = {
     slotKey: key,
@@ -838,6 +841,7 @@ function openTimetableSlotModal(slotKey, grade, classNm, dayIndex, dayName, peri
     perio: p,
     subject: subj,
     originalSubject: originalSubj,
+    officialTeacher,
     editScope: initialScope,
     selectedTag: '수행',
     schedules: []
@@ -847,17 +851,19 @@ function openTimetableSlotModal(slotKey, grade, classNm, dayIndex, dayName, peri
   const subEl = document.getElementById('modal-timetable-slot-sub');
   const teacherSection = document.getElementById('slot-teacher-section');
   const subjectInput = document.getElementById('input-slot-subject');
+  const teacherInput = document.getElementById('input-slot-teacher');
   const resetSubjBtn = document.getElementById('btn-reset-slot-subject');
   const origHintEl = document.getElementById('slot-original-subject-hint');
-  const teacherInput = document.getElementById('input-slot-teacher');
   const newScheduleInput = document.getElementById('input-slot-new-schedule');
 
-  if (titleEl) titleEl.textContent = `${dName}요일 ${p}교시 · ${subj}`;
+  const movingParenText = (!eff.isSubjectModified && movingInfo) ? ` (${movingInfo.subject} · ${movingInfo.teacher}T)` : '';
+  if (titleEl) titleEl.textContent = `${dName}요일 ${p}교시 · ${effectiveSubj}${movingParenText}`;
   if (subEl) {
     const mondayObj = parseYMDString(currentWeekMonday);
     const fridayObj = new Date(mondayObj.getFullYear(), mondayObj.getMonth(), mondayObj.getDate() + 4);
     const weekStr = `${mondayObj.getMonth() + 1}.${mondayObj.getDate()}~${fridayObj.getMonth() + 1}.${fridayObj.getDate()}`;
-    subEl.textContent = `${g}학년 ${c}반 · ${weekStr} 시간표 수정 및 일정 관리`;
+    const teacherSub = effectiveTeacherDisplay ? ` · 담당 ${effectiveTeacherDisplay}` : '';
+    subEl.textContent = `${g}학년 ${c}반${teacherSub} · ${weekStr}`;
   }
 
   // 모든 교시에서 1차 '시간표 수정' 버튼 표시 -> 클릭 시 내부 수정 폼 펼침 (초기엔 닫힘)
@@ -868,25 +874,29 @@ function openTimetableSlotModal(slotKey, grade, classNm, dayIndex, dayName, peri
   const summaryText = document.getElementById('slot-edit-summary-text');
   if (editPanel) editPanel.classList.add('hidden');
   if (toggleLabel) toggleLabel.textContent = '수정하기';
-  if (modifiedPill) modifiedPill.classList.toggle('hidden', !eff.isSubjectModified);
+  if (modifiedPill) modifiedPill.classList.toggle('hidden', !isModified);
   if (summaryText) {
-    const teacherTag = eff.teacher ? (eff.teacher.endsWith('T') || eff.teacher.endsWith('t') ? eff.teacher : `${eff.teacher}T`) : '선생님 미지정';
-    summaryText.textContent = `현재: ${eff.customSubject || subj} · ${teacherTag}`;
+    summaryText.textContent = effectiveTeacherDisplay
+      ? `현재: ${effectiveSubj}${movingParenText} · ${effectiveTeacherDisplay}`
+      : `현재: ${effectiveSubj}${movingParenText}`;
   }
-  if (subjectInput) subjectInput.value = eff.customSubject || subj;
+  if (subjectInput) subjectInput.value = effectiveSubj;
+  if (teacherInput) {
+    const editableTeacher = eff.customTeacher ? eff.customTeacher.replace(/T$/i, '') : (/^([A-F]|전[AB])$/.test(officialTeacher) ? '' : officialTeacher.replace(/T$/i, ''));
+    teacherInput.value = editableTeacher;
+  }
   if (resetSubjBtn) {
-    resetSubjBtn.classList.toggle('hidden', !eff.isSubjectModified && subj === originalSubj);
+    resetSubjBtn.classList.toggle('hidden', !isModified && subj === originalSubj);
   }
   if (origHintEl) {
-    origHintEl.textContent = eff.isSubjectModified
-      ? `* 수정된 시간표입니다. (원래 공식 과목: ${originalSubj}) · 선생님은 "000T"로 표시`
-      : `* 시간표 변동·보강 시 과목명과 선생님 성함을 직접 수정할 수 있습니다. (원래 과목: ${originalSubj})`;
+    const origTeacherLabel = formatOfficialTeacherDisplay(officialTeacher) || '미지정';
+    origHintEl.textContent = isModified
+      ? `* 수정된 시간표입니다. (원래: ${originalSubj} · ${origTeacherLabel})`
+      : `* 시간표 변동·보강 시 과목명과 담당 선생님 성함을 직접 수정할 수 있습니다. (원래: ${originalSubj} · ${origTeacherLabel})`;
   }
 
   setSlotEditScope(initialScope);
   setSlotActiveTag('수행');
-
-  if (teacherInput) teacherInput.value = (eff.teacher || '').replace(/T$/i, '');
 
   const weekSchedules = getSlotSchedulesForWeek(meta, currentWeekMonday);
   currentActiveSlot.schedules = JSON.parse(JSON.stringify(weekSchedules));
@@ -971,13 +981,15 @@ function saveCurrentSlotMeta() {
   const subjectInput = document.getElementById('input-slot-subject');
   const teacherInput = document.getElementById('input-slot-teacher');
   const rawSubject = subjectInput ? subjectInput.value.trim() : '';
-  const rawTeacher = teacherInput ? teacherInput.value.trim() : '';
-  const formattedTeacher = formatTeacherName(rawTeacher);
+  const rawTeacher = teacherInput ? teacherInput.value.trim().replace(/T$/i, '') : '';
+  const formattedTeacher = rawTeacher ? formatTeacherName(rawTeacher) : '';
   const schedules = currentActiveSlot.schedules || [];
   const weekMonday = currentActiveSlot.weekMonday;
   const scope = currentActiveSlot.editScope || 'week';
   const origSubj = (currentActiveSlot.originalSubject || '').trim();
+  const origTeacherRaw = (currentActiveSlot.officialTeacher || '').trim().replace(/T$/i, '');
   const isSubjectChanged = Boolean(rawSubject && rawSubject !== origSubj);
+  const isTeacherChanged = Boolean(rawTeacher && rawTeacher !== origTeacherRaw);
 
   if (!state.customTimetableMeta) state.customTimetableMeta = {};
   if (!state.customTimetableMeta[currentActiveSlot.slotKey]) {
@@ -990,12 +1002,10 @@ function saveCurrentSlotMeta() {
 
   if (scope === 'week') {
     // 이번 주만 임시 변동 저장
-    const existingPermTeacher = (slotMeta.teacher || '').trim();
-    const hasCustomTeacherDiff = formattedTeacher !== existingPermTeacher;
-    if (isSubjectChanged || hasCustomTeacherDiff) {
+    if (isSubjectChanged || isTeacherChanged) {
       slotMeta.weeklyOverrides[weekMonday] = {
         subject: isSubjectChanged ? rawSubject : '',
-        teacher: formattedTeacher
+        teacher: isTeacherChanged ? formattedTeacher : ''
       };
     } else {
       delete slotMeta.weeklyOverrides[weekMonday];
@@ -1003,7 +1013,7 @@ function saveCurrentSlotMeta() {
   } else {
     // 매주 고정 변경 저장
     slotMeta.customSubject = isSubjectChanged ? rawSubject : '';
-    slotMeta.teacher = formattedTeacher;
+    slotMeta.teacher = isTeacherChanged ? formattedTeacher : '';
     delete slotMeta.weeklyOverrides[weekMonday];
   }
 
@@ -1022,7 +1032,7 @@ function saveCurrentSlotMeta() {
 
   saveCustomTimetableMeta();
   closeModal('modal-timetable-detail');
-  showToast(isSubjectChanged ? `시간표가 '${rawSubject}'(으)로 수정되었습니다.` : '시간표 정보가 저장되었습니다.');
+  showToast(isSubjectChanged ? `시간표가 '${rawSubject}'(으)로 수정되었습니다.` : (isTeacherChanged ? `담당 선생님이 '${formattedTeacher}'(으)로 수정되었습니다.` : '시간표 정보가 저장되었습니다.'));
 
   renderTimetable(state.selectedGrade, state.selectedClass);
   if (typeof renderTasksTodoWidget === 'function') renderTasksTodoWidget();
@@ -1033,7 +1043,10 @@ function clearCurrentSlotMeta() {
   const subjectInput = document.getElementById('input-slot-subject');
   const teacherInput = document.getElementById('input-slot-teacher');
   if (subjectInput) subjectInput.value = currentActiveSlot.originalSubject || '';
-  if (teacherInput) teacherInput.value = '';
+  if (teacherInput) {
+    const origT = (currentActiveSlot.officialTeacher || '').trim();
+    teacherInput.value = /^([A-F]|전[AB])$/.test(origT) ? '' : origT.replace(/T$/i, '');
+  }
   currentActiveSlot.schedules = [];
   renderSlotSchedulesList();
 
@@ -1737,51 +1750,19 @@ function setDarkMode(isDark) {
 function initSettingsModal() {
   const gradeInput = document.getElementById('settings-grade');
   const classInput = document.getElementById('settings-class');
-  const grade2Notice = document.getElementById('settings-grade2-dev-notice');
   const saveBtn = document.getElementById('btn-save-settings');
-
-  function updateGradeNoticeState() {
-    const selectedVal = String(gradeInput?.value || '1');
-    if (selectedVal === '2') {
-      if (grade2Notice) grade2Notice.classList.remove('hidden');
-      if (saveBtn) {
-        saveBtn.textContent = '2학년 서비스 준비 중';
-        saveBtn.classList.remove('bg-brand-600', 'hover:bg-brand-700');
-        saveBtn.classList.add('bg-amber-500', 'hover:bg-amber-600');
-      }
-      showToast('🚧 2학년 서비스는 아직 개발 중입니다. 조금만 기다려 주세요!');
-    } else {
-      if (grade2Notice) grade2Notice.classList.add('hidden');
-      if (saveBtn) {
-        saveBtn.textContent = '학급 저장하기';
-        saveBtn.classList.remove('bg-amber-500', 'hover:bg-amber-600');
-        saveBtn.classList.add('bg-brand-600', 'hover:bg-brand-700');
-      }
-    }
-  }
 
   function syncSettingsInputs() {
     const curGrade = (state.selectedGrade === 1 || state.selectedGrade === 2) ? state.selectedGrade : 1;
     const curClass = (state.selectedClass >= 1 && state.selectedClass <= 9) ? state.selectedClass : 1;
     if (gradeInput) gradeInput.value = String(curGrade);
     if (classInput) classInput.value = String(curClass);
-    if (grade2Notice) {
-      if (String(curGrade) === '2') {
-        grade2Notice.classList.remove('hidden');
-      } else {
-        grade2Notice.classList.add('hidden');
-      }
-    }
     if (saveBtn) {
       saveBtn.textContent = '학급 저장하기';
       saveBtn.classList.remove('bg-amber-500', 'hover:bg-amber-600');
       saveBtn.classList.add('bg-brand-600', 'hover:bg-brand-700');
     }
   }
-
-  gradeInput?.addEventListener('change', () => {
-    updateGradeNoticeState();
-  });
 
   document.getElementById('btn-settings-modal')?.addEventListener('click', () => {
     syncSettingsInputs();
@@ -1811,32 +1792,25 @@ function initSettingsModal() {
   });
 
   document.getElementById('btn-save-settings')?.addEventListener('click', async () => {
-    const grade = parseInt(gradeInput?.value || 1, 10);
+    let grade = parseInt(gradeInput?.value || 1, 10);
+    if (grade !== 1 && grade !== 2) grade = 1;
     let classNm = parseInt(classInput?.value || 1, 10);
     if (classNm < 1 || classNm > 9) classNm = 1;
 
-    // 2학년 선택 시 아직 개발 중 안내 문구 표시 및 적용 보류
-    if (grade === 2) {
-      if (grade2Notice) grade2Notice.classList.remove('hidden');
-      showToast('🚧 2학년은 아직 개발 중이니 조금만 기다려 주세요!');
-      return;
-    }
-
-    // 1학년 선택 후 확인(학급 저장하기) 클릭 시 기존처럼 그대로 적용
-    state.studentProfile = { grade: 1, classNm };
-    state.selectedGrade = 1;
+    state.studentProfile = { grade, classNm };
+    state.selectedGrade = grade;
     state.selectedClass = classNm;
-    state.scheduleGradeFilter = '1';
+    state.scheduleGradeFilter = String(grade);
 
     localStorage.setItem('kumho_student_profile', JSON.stringify(state.studentProfile));
-    localStorage.setItem('kumho_my_grade', 1);
+    localStorage.setItem('kumho_my_grade', grade);
     localStorage.setItem('kumho_my_class', classNm);
 
-    syncCurrentClassPrimaryDDay(1, classNm);
+    syncCurrentClassPrimaryDDay(grade, classNm);
     updateStudentBadge();
 
     document.querySelectorAll('.grade-chip').forEach(c => {
-      if (c.dataset.grade === '1') {
+      if (c.dataset.grade === String(grade)) {
         c.classList.add('active');
       } else {
         c.classList.remove('active');
@@ -1845,17 +1819,17 @@ function initSettingsModal() {
 
     closeModal('modal-settings');
     
-    showToast(`1학년 ${classNm}반 학급보드로 설정되었습니다!`);
+    showToast(`${grade}학년 ${classNm}반 학급보드로 설정되었습니다!`);
 
     // 주간 시간표가 다른 주차에 가 있더라도 홈 대시보드 오늘 시간표도 함께 갱신되도록 보장
     const savedMonday = state.timetableMonday ? new Date(state.timetableMonday) : null;
     const todayMonday = getMondayOfWeek(state.currentDate);
     if (savedMonday && formatDateYYYYMMDD(savedMonday) !== formatDateYYYYMMDD(todayMonday)) {
       state.timetableMonday = todayMonday;
-      await renderTimetable(1, classNm, true);
+      await renderTimetable(grade, classNm, true);
       state.timetableMonday = savedMonday;
     }
-    renderTimetable(1, classNm, true);
+    renderTimetable(grade, classNm, true);
     renderSchedule(state.scheduleYear, state.scheduleMonth);
     setupMajorDDays();
     if (typeof refreshAllCustomWidgets === 'function') refreshAllCustomWidgets();
@@ -2948,246 +2922,116 @@ async function fetchSingleDayTimetable(grade, classNm, ymd) {
   }
 }
 
-// 금호고등학교 1학년 1~9반 공식 시간표 (2026.09.12 교육과정 개편 공식 배정안 반영)
-const KUMHO_GRADE1_OFFICIAL_TIMETABLE = {
+// 금호고등학교 2026학년도 2학기 정규시간표 (1~3학년 전 학급 과목 + 담당 선생님 내장)
+const KUMHO_OFFICIAL_TIMETABLE = {
   1: {
-    // 월요일
-    '0_1': '진로활동', '0_2': '공통국어2', '0_3': '인간과 경제활동', '0_4': '통합사회2', '0_5': '음악 연주와 창작', '0_6': '통합과학2', '0_7': '통합사회2',
-    // 화요일
-    '1_1': '한국사2', '1_2': '통합사회2', '1_3': '공통수학2', '1_4': '공통국어2', '1_5': '체육2', '1_6': '공통영어2', '1_7': '통합과학2',
-    // 수요일
-    '2_1': '인간과 경제활동', '2_2': '공통국어2', '2_3': '공통수학2', '2_4': '한국사2', '2_6': '자율·자치활동', '2_7': '자율·자치활동',
-    // 목요일
-    '3_1': '공통수학2', '3_2': '과학탐구실험2', '3_3': '공통국어2', '3_4': '공통영어2', '3_5': '한국사2', '3_7': '체육2',
-    // 금요일
-    '4_1': '공통영어2', '4_2': '공통수학2', '4_3': '통합과학2', '4_4': '통합사회2', '4_5': '공통영어2', '4_6': '통합과학2', '4_7': '음악 연주와 창작'
+    1: { '0_1': ['창체', '오유정'], '0_2': ['공통국어2', '선명진'], '0_3': ['인간과경제', '김태호'], '0_4': ['통합사회2', '박준일'], '0_5': ['음악연주', '이태진'], '0_6': ['통합과학2', '강선주'], '0_7': ['통합사회2', '김양'], '1_1': ['한국사2', '백수영'], '1_2': ['통합사회2', '정유연'], '1_3': ['공통수학2', '오유정'], '1_4': ['공통국어2', '선명진'], '1_5': ['체육2', '박진우'], '1_6': ['공통영어2', '장원영'], '1_7': ['통합과학2', '전형기'], '2_1': ['인간과경제', '김송이'], '2_2': ['공통국어2', '신서린'], '2_3': ['공통수학2', '오유정'], '2_4': ['한국사2', '백수영'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['공통수학2', '오유정'], '3_2': ['과탐실2', '정향'], '3_3': ['공통국어2', '신서린'], '3_4': ['공통영어2', '안현혜'], '3_5': ['한국사2', '백수영'], '3_6': ['공강', ''], '3_7': ['체육2', '박진우'], '4_1': ['공통영어2', '안현혜'], '4_2': ['공통수학2', '오유정'], '4_3': ['통합과학2', '박진영'], '4_4': ['통합사회2', '김현규'], '4_5': ['공통영어2', '장원영'], '4_6': ['통합과학2', '김종래'], '4_7': ['음악연주', '이태진'] },
+    2: { '0_1': ['창체', '이태진'], '0_2': ['공통국어2', '신서린'], '0_3': ['통합사회2', '김양'], '0_4': ['한국사2', '백수영'], '0_5': ['공통국어2', '차은보'], '0_6': ['공통수학2', '오유정'], '0_7': ['통합사회2', '박준일'], '1_1': ['인간과경제', '김태호'], '1_2': ['통합과학2', '박진영'], '1_3': ['통합사회2', '정유연'], '1_4': ['공통영어2', '장원영'], '1_5': ['공통수학2', '오유정'], '1_6': ['체육2', '박진우'], '1_7': ['공통영어2', '안현혜'], '2_1': ['음악연주', '이태진'], '2_2': ['통합과학2', '김종래'], '2_3': ['한국사2', '백수영'], '2_4': ['공통영어2', '안현혜'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['공통영어2', '장원영'], '3_2': ['통합과학2', '강선주'], '3_3': ['공통수학2', '오유정'], '3_4': ['통합사회2', '김현규'], '3_5': ['통합과학2', '전형기'], '3_6': ['공강', ''], '3_7': ['음악연주', '이태진'], '4_1': ['공통국어2', '차은보'], '4_2': ['인간과경제', '김송이'], '4_3': ['체육2', '박진우'], '4_4': ['공통수학2', '오유정'], '4_5': ['과탐실2', '정향'], '4_6': ['공통국어2', '신서린'], '4_7': ['한국사2', '백수영'] },
+    3: { '0_1': ['창체', '김양'], '0_2': ['공통영어2', '장원영'], '0_3': ['통합사회2', '김현규'], '0_4': ['공통수학2', '오유정'], '0_5': ['공통국어2', '신서린'], '0_6': ['인간과경제', '김현규'], '0_7': ['통합과학2', '전형기'], '1_1': ['공통국어2', '차은보'], '1_2': ['공통수학2', '오유정'], '1_3': ['통합과학2', '김종래'], '1_4': ['공통국어2', '신서린'], '1_5': ['음악연주', '이태진'], '1_6': ['통합과학2', '박진영'], '1_7': ['통합사회2', '김양'], '2_1': ['한국사2', '백수영'], '2_2': ['통합과학2', '강선주'], '2_3': ['공통영어2', '안현혜'], '2_4': ['과탐실2', '정향'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['한국사2', '백수영'], '3_2': ['통합사회2', '정유연'], '3_3': ['체육2', '박진우'], '3_4': ['공통수학2', '오유정'], '3_5': ['공통국어2', '차은보'], '3_6': ['공강', ''], '3_7': ['인간과경제', '김재우'], '4_1': ['통합사회2', '박준일'], '4_2': ['공통영어2', '장원영'], '4_3': ['한국사2', '백수영'], '4_4': ['음악연주', '이태진'], '4_5': ['공통수학2', '오유정'], '4_6': ['체육2', '박진우'], '4_7': ['공통영어2', '안현혜'] },
+    4: { '0_1': ['창체', '차은보'], '0_2': ['공통수학2', '오유정'], '0_3': ['과탐실2', '정향'], '0_4': ['한국사2', '나혜진'], '0_5': ['공통영어2', '장원영'], '0_6': ['통합사회2', '정유연'], '0_7': ['공통영어2', '김재우'], '1_1': ['공통국어2', '신서린'], '1_2': ['음악연주', '이태진'], '1_3': ['공통국어2', '차은보'], '1_4': ['통합과학2', '강선주'], '1_5': ['통합과학2', '김종래'], '1_6': ['공통수학2', '오유정'], '1_7': ['공통영어2', '장원영'], '2_1': ['공통수학2', '오유정'], '2_2': ['인간과경제', '김현규'], '2_3': ['체육2', '박진우'], '2_4': ['공통국어2', '신서린'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['통합사회2', '김현규'], '3_2': ['음악연주', '이태진'], '3_3': ['통합과학2', '박진영'], '3_4': ['공통국어2', '차은보'], '3_5': ['통합사회2', '김양'], '3_6': ['공강', ''], '3_7': ['한국사2', '나혜진'], '4_1': ['통합과학2', '전형기'], '4_2': ['공통영어2', '김재우'], '4_3': ['통합사회2', '박준일'], '4_4': ['인간과경제', '한영란'], '4_5': ['체육2', '박진우'], '4_6': ['한국사2', '나혜진'], '4_7': ['공통수학2', '오유정'] },
+    5: { '0_1': ['창체', '박준일'], '0_2': ['통합과학2', '강선주'], '0_3': ['공통영어2', '김재우'], '0_4': ['통합사회2', '정유연'], '0_5': ['공통수학2', '김고은'], '0_6': ['한국사2', '나혜진'], '0_7': ['공통국어2', '신서린'], '1_1': ['과탐실2', '정향'], '1_2': ['공통국어2', '신서린'], '1_3': ['공통영어2', '장원영'], '1_4': ['통합사회2', '김현규'], '1_5': ['공통수학2', '김고은'], '1_6': ['인간과경제', '한영란'], '1_7': ['한국사2', '나혜진'], '2_1': ['통합과학2', '전형기'], '2_2': ['체육2', '박진우'], '2_3': ['통합과학2', '박석호'], '2_4': ['통합사회2', '박준일'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['공통국어2', '차은보'], '3_2': ['인간과경제', '김현규'], '3_3': ['공통수학2', '김고은'], '3_4': ['음악연주', '이태진'], '3_5': ['체육2', '박진우'], '3_6': ['공강', ''], '3_7': ['통합사회2', '김양'], '4_1': ['공통수학2', '김고은'], '4_2': ['공통국어2', '차은보'], '4_3': ['한국사2', '나혜진'], '4_4': ['통합과학2', '김종래'], '4_5': ['공통영어2', '김재우'], '4_6': ['음악연주', '이태진'], '4_7': ['공통영어2', '장원영'] },
+    6: { '0_1': ['창체', '신서린'], '0_2': ['통합과학2', '박석호'], '0_3': ['공통수학2', '김고은'], '0_4': ['과탐실2', '정향'], '0_5': ['인간과경제', '김현규'], '0_6': ['체육2', '박진우'], '0_7': ['공통영어2', '장원영'], '1_1': ['통합사회2', '김현규'], '1_2': ['공통수학2', '김고은'], '1_3': ['통합사회2', '김양'], '1_4': ['한국사2', '나혜진'], '1_5': ['공통국어2', '차은보'], '1_6': ['공통영어2', '김재우'], '1_7': ['공통국어2', '신서린'], '2_1': ['공통수학2', '김고은'], '2_2': ['통합사회2', '정유연'], '2_3': ['공통영어2', '김재우'], '2_4': ['통합과학2', '김종래'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['음악연주', '이태진'], '3_2': ['체육2', '박진우'], '3_3': ['공통영어2', '장원영'], '3_4': ['통합과학2', '명건희'], '3_5': ['한국사2', '나혜진'], '3_6': ['공강', ''], '3_7': ['공통수학2', '김고은'], '4_1': ['공통국어2', '신서린'], '4_2': ['통합과학2', '강선주'], '4_3': ['음악연주', '이태진'], '4_4': ['공통국어2', '차은보'], '4_5': ['인간과경제', '한영란'], '4_6': ['통합사회2', '박준일'], '4_7': ['한국사2', '나혜진'] },
+    7: { '0_1': ['창체', '김현규'], '0_2': ['한국사2', '나혜진'], '0_3': ['공통국어2', '차은보'], '0_4': ['체육2', '박진우'], '0_5': ['통합사회2', '박준일'], '0_6': ['음악연주', '이태진'], '0_7': ['공통수학2', '김고은'], '1_1': ['인간과경제', '한영란'], '1_2': ['통합과학2', '박석호'], '1_3': ['체육2', '박진우'], '1_4': ['공통영어2', '김재우'], '1_5': ['한국사2', '나혜진'], '1_6': ['공통영어2', '안현혜'], '1_7': ['통합과학2', '김종래'], '2_1': ['공통국어2', '차은보'], '2_2': ['음악연주', '이태진'], '2_3': ['과탐실2', '강선주'], '2_4': ['공통수학2', '김고은'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['공통수학2', '김고은'], '3_2': ['한국사2', '나혜진'], '3_3': ['통합사회2', '김양'], '3_4': ['공통국어2', '신서린'], '3_5': ['공통영어2', '김재우'], '3_6': ['공강', ''], '3_7': ['인간과경제', '김현규'], '4_1': ['통합과학2', '명건희'], '4_2': ['공통국어2', '신서린'], '4_3': ['통합사회2', '김현규'], '4_4': ['공통수학2', '김고은'], '4_5': ['공통영어2', '안현혜'], '4_6': ['통합과학2', '강선주'], '4_7': ['통합사회2', '정유연'] },
+    8: { '0_1': ['창체', '김고은'], '0_2': ['음악연주', '이태진'], '0_3': ['체육2', '박진우'], '0_4': ['통합과학2', '강선주'], '0_5': ['통합과학2', '김종래'], '0_6': ['공통영어2', '김재우'], '0_7': ['한국사2', '나혜진'], '1_1': ['공통영어2', '안현혜'], '1_2': ['한국사2', '나혜진'], '1_3': ['공통수학2', '김고은'], '1_4': ['통합사회2', '박준일'], '1_5': ['인간과경제', '한영란'], '1_6': ['통합사회2', '김현규'], '1_7': ['음악연주', '이태진'], '2_1': ['공통국어2', '신서린'], '2_2': ['공통수학2', '김고은'], '2_3': ['한국사2', '나혜진'], '2_4': ['공통국어2', '차은보'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['과탐실2', '강선주'], '3_2': ['공통국어2', '차은보'], '3_3': ['통합과학2', '박석호'], '3_4': ['공통수학2', '김고은'], '3_5': ['공통영어2', '안현혜'], '3_6': ['공강', ''], '3_7': ['통합과학2', '명건희'], '4_1': ['통합사회2', '김양'], '4_2': ['체육2', '박진우'], '4_3': ['공통영어2', '김재우'], '4_4': ['통합사회2', '정유연'], '4_5': ['공통국어2', '신서린'], '4_6': ['공통수학2', '김고은'], '4_7': ['인간과경제', '김현규'] },
+    9: { '0_1': ['창체', '명건희'], '0_2': ['공통영어2', '안현혜'], '0_3': ['공통수학2', '박주현'], '0_4': ['통합과학2', '박석호'], '0_5': ['인간과경제', '한영란'], '0_6': ['공통국어2', '선명진'], '0_7': ['공통국어2', '차은보'], '1_1': ['음악연주', '이태진'], '1_2': ['공통영어2', '김재우'], '1_3': ['통합과학2', '강선주'], '1_4': ['체육2', '이정호'], '1_5': ['통합과학2', '명건희'], '1_6': ['통합사회2', '박준일'], '1_7': ['인간과경제', '김현규'], '2_1': ['공통수학2', '박주현'], '2_2': ['한국사2', '나혜진'], '2_3': ['통합사회2', '김현규'], '2_4': ['음악연주', '이태진'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['한국사2', '나혜진'], '3_2': ['공통영어2', '안현혜'], '3_3': ['공통영어2', '김재우'], '3_4': ['과탐실2', '강선주'], '3_5': ['공통수학2', '박주현'], '3_6': ['공강', ''], '3_7': ['통합과학2', '김종래'], '4_1': ['공통수학2', '박주현'], '4_2': ['통합사회2', '김양'], '4_3': ['공통국어2', '선명진'], '4_4': ['한국사2', '나혜진'], '4_5': ['체육2', '이정호'], '4_6': ['통합사회2', '정유연'], '4_7': ['공통국어2', '차은보'] }
   },
   2: {
-    // 월요일
-    '0_1': '진로활동', '0_2': '공통국어2', '0_3': '통합사회2', '0_4': '한국사2', '0_5': '공통국어2', '0_6': '공통수학2', '0_7': '통합사회2',
-    // 화요일
-    '1_1': '인간과 경제활동', '1_2': '통합과학2', '1_3': '통합사회2', '1_4': '공통영어2', '1_5': '공통수학2', '1_6': '체육2', '1_7': '공통영어2',
-    // 수요일
-    '2_1': '음악 연주와 창작', '2_2': '통합과학2', '2_3': '한국사2', '2_4': '공통영어2', '2_6': '자율·자치활동', '2_7': '자율·자치활동',
-    // 목요일
-    '3_1': '공통영어2', '3_2': '통합과학2', '3_3': '공통수학2', '3_4': '통합사회2', '3_5': '통합과학2', '3_7': '음악 연주와 창작',
-    // 금요일
-    '4_1': '공통국어2', '4_2': '인간과 경제활동', '4_3': '체육2', '4_4': '공통수학2', '4_5': '과학탐구실험2', '4_6': '공통국어2', '4_7': '한국사2'
+    1: { '0_1': ['공강', ''], '0_2': ['소+중', '손대식'], '0_3': ['이동수업', 'C'], '0_4': ['영어Ⅱ', '이미영'], '0_5': ['화법과언어', '허창진'], '0_6': ['경제수학', '강지수'], '0_7': ['이동수업', 'A'], '1_1': ['스포츠생활2', '노한수'], '1_2': ['미적분', '김다흰'], '1_3': ['이동수업', 'A'], '1_4': ['경제수학', '강지수'], '1_5': ['이동수업', 'B'], '1_6': ['화법과언어', '윤효상'], '1_7': ['이동수업', 'C'], '2_1': ['화법과언어', '허창진'], '2_2': ['영어Ⅱ', '장원영'], '2_3': ['미적분', '김다흰'], '2_4': ['소+중', '손대식'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['스포츠생활2', '노한수'], '3_2': ['소+중', '손대식'], '3_3': ['이동수업', 'C'], '3_4': ['화법과언어', '윤효상'], '3_5': ['미적분', '김다흰'], '3_6': ['공강', ''], '3_7': ['이동수업', 'B'], '4_1': ['이동수업', 'B'], '4_2': ['미적분', '김다흰'], '4_3': ['경제수학', '강지수'], '4_4': ['영어Ⅱ', '장원영'], '4_5': ['이동수업', 'A'], '4_6': ['영어Ⅱ', '이미영'], '4_7': ['창체', '이정호'] },
+    2: { '0_1': ['공강', ''], '0_2': ['화법과언어', '윤효상'], '0_3': ['이동수업', 'C'], '0_4': ['미적분', '김다흰'], '0_5': ['주제탐구독서', '선명진'], '0_6': ['소+중', '손대식'], '0_7': ['이동수업', 'A'], '1_1': ['미적분', '김다흰'], '1_2': ['주제탐구독서', '선명진'], '1_3': ['이동수업', 'A'], '1_4': ['화법과언어', '윤효상'], '1_5': ['이동수업', 'B'], '1_6': ['소+중', '손대식'], '1_7': ['이동수업', 'C'], '2_1': ['영어Ⅱ', '장원영'], '2_2': ['영어Ⅱ', '이미영'], '2_3': ['창체', '이정호'], '2_4': ['주제탐구독서', '선명진'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['화법과언어', '허창진'], '3_2': ['미적분', '김다흰'], '3_3': ['이동수업', 'C'], '3_4': ['스포츠생활2', '노한수'], '3_5': ['영어Ⅱ', '장원영'], '3_6': ['공강', ''], '3_7': ['이동수업', 'B'], '4_1': ['이동수업', 'B'], '4_2': ['소+중', '손대식'], '4_3': ['미적분', '김다흰'], '4_4': ['화법과언어', '허창진'], '4_5': ['이동수업', 'A'], '4_6': ['스포츠생활2', '노한수'], '4_7': ['영어Ⅱ', '이미영'] },
+    3: { '0_1': ['공강', ''], '0_2': ['미적분', '김다흰'], '0_3': ['이동수업', 'C'], '0_4': ['영어Ⅱ', '김태호'], '0_5': ['창체', '이정호'], '0_6': ['영어발표', '안현혜'], '0_7': ['이동수업', 'A'], '1_1': ['화법과언어', '허창진'], '1_2': ['스포츠생활2', '노한수'], '1_3': ['이동수업', 'A'], '1_4': ['영어발표', '안현혜'], '1_5': ['이동수업', 'B'], '1_6': ['미적분', '김다흰'], '1_7': ['이동수업', 'C'], '2_1': ['소+중', '손대식'], '2_2': ['스포츠생활2', '노한수'], '2_3': ['영어Ⅱ', '이미영'], '2_4': ['미적분', '김다흰'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['화법과언어', '윤효상'], '3_2': ['화법과언어', '허창진'], '3_3': ['이동수업', 'C'], '3_4': ['영어Ⅱ', '김태호'], '3_5': ['소+중', '손대식'], '3_6': ['공강', ''], '3_7': ['이동수업', 'B'], '4_1': ['이동수업', 'B'], '4_2': ['화법과언어', '윤효상'], '4_3': ['영어발표', '안현혜'], '4_4': ['영어Ⅱ', '이미영'], '4_5': ['이동수업', 'A'], '4_6': ['미적분', '김다흰'], '4_7': ['소+중', '손대식'] },
+    4: { '0_1': ['공강', ''], '0_2': ['화법과언어', '허창진'], '0_3': ['이동수업', 'C'], '0_4': ['화법과언어', '윤효상'], '0_5': ['미적분', '김다흰'], '0_6': ['소+중', '전성만'], '0_7': ['이동수업', 'A'], '1_1': ['주제탐구독서', '선명진'], '1_2': ['영어Ⅱ', '이미영'], '1_3': ['이동수업', 'A'], '1_4': ['미적분', '김다흰'], '1_5': ['이동수업', 'B'], '1_6': ['소+중', '전성만'], '1_7': ['이동수업', 'C'], '2_1': ['스포츠생활2', '노한수'], '2_2': ['영어Ⅱ', '김태호'], '2_3': ['주제탐구독서', '선명진'], '2_4': ['창체', '이정호'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['미적분', '김다흰'], '3_2': ['영어Ⅱ', '이미영'], '3_3': ['이동수업', 'C'], '3_4': ['화법과언어', '허창진'], '3_5': ['화법과언어', '윤효상'], '3_6': ['공강', ''], '3_7': ['이동수업', 'B'], '4_1': ['이동수업', 'B'], '4_2': ['소+중', '전성만'], '4_3': ['스포츠생활2', '노한수'], '4_4': ['영어Ⅱ', '김태호'], '4_5': ['이동수업', 'A'], '4_6': ['주제탐구독서', '선명진'], '4_7': ['미적분', '김다흰'] },
+    5: { '0_1': ['공강', ''], '0_2': ['미적분', '강지수'], '0_3': ['화법과언어', '허창진'], '0_4': ['기하', '허연아'], '0_5': ['이동수업', 'F'], '0_6': ['스포츠생활2', '노한수'], '0_7': ['화법과언어', '윤효상'], '1_1': ['미적분', '강지수'], '1_2': ['이동수업', 'D'], '1_3': ['영어Ⅱ', '김태호'], '1_4': ['소프트웨어', '전성만'], '1_5': ['화법과언어', '허창진'], '1_6': ['이동수업', 'E'], '1_7': ['영어Ⅱ', '이미영'], '2_1': ['화법과언어', '윤효상'], '2_2': ['이동수업', 'F'], '2_3': ['이동수업', 'D'], '2_4': ['기하', '허연아'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['미적분', '강지수'], '3_2': ['스포츠생활2', '노한수'], '3_3': ['기하', '허연아'], '3_4': ['이동수업', 'E'], '3_5': ['영어Ⅱ', '이미영'], '3_6': ['공강', ''], '3_7': ['소프트웨어', '전성만'], '4_1': ['미적분', '강지수'], '4_2': ['이동수업', 'E'], '4_3': ['소프트웨어', '전성만'], '4_4': ['이동수업', 'F'], '4_5': ['창체', '손대식'], '4_6': ['영어Ⅱ', '김태호'], '4_7': ['이동수업', 'D'] },
+    6: { '0_1': ['공강', ''], '0_2': ['영어Ⅱ', '이미영'], '0_3': ['이동수업', 'C'], '0_4': ['미적분', '강지수'], '0_5': ['스포츠생활', '노한수'], '0_6': ['화법과언어', '허창진'], '0_7': ['이동수업', 'A'], '1_1': ['영어Ⅱ', '이미영'], '1_2': ['기하', '허연아'], '1_3': ['이동수업', 'A'], '1_4': ['창체', '손대식'], '1_5': ['이동수업', 'B'], '1_6': ['미적분', '강지수'], '1_7': ['이동수업', 'C'], '2_1': ['소+중', '전성만'], '2_2': ['기하', '허연아'], '2_3': ['미적분', '강지수'], '2_4': ['화법과언어', '허창진'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['화법과언어', '선명진'], '3_2': ['영어Ⅱ', '김태호'], '3_3': ['이동수업', 'C'], '3_4': ['미적분', '강지수'], '3_5': ['소+중', '전성만'], '3_6': ['공강', ''], '3_7': ['이동수업', 'B'], '4_1': ['이동수업', 'B'], '4_2': ['화법과언어', '선명진'], '4_3': ['영어Ⅱ', '김태호'], '4_4': ['스포츠생활', '노한수'], '4_5': ['이동수업', 'A'], '4_6': ['기하', '허연아'], '4_7': ['소+중', '전성만'] },
+    7: { '0_1': ['공강', ''], '0_2': ['스포츠생활2', '노한수'], '0_3': ['이동수업', 'C'], '0_4': ['소+중', '손대식'], '0_5': ['기하', '박주현'], '0_6': ['영어Ⅱ', '김태호'], '0_7': ['이동수업', 'A'], '1_1': ['소+중', '손대식'], '1_2': ['미적분', '강지수'], '1_3': ['이동수업', 'A'], '1_4': ['영어Ⅱ', '이미영'], '1_5': ['이동수업', 'B'], '1_6': ['화법과언어', '허창진'], '1_7': ['이동수업', 'C'], '2_1': ['화법과언어', '선명진'], '2_2': ['미적분', '강지수'], '2_3': ['영어Ⅱ', '김태호'], '2_4': ['기하', '박주현'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['소+중', '손대식'], '3_2': ['미적분', '강지수'], '3_3': ['이동수업', 'C'], '3_4': ['화법과언어', '선명진'], '3_5': ['스포츠생활2', '노한수'], '3_6': ['공강', ''], '3_7': ['이동수업', 'B'], '4_1': ['이동수업', 'B'], '4_2': ['영어Ⅱ', '이미영'], '4_3': ['창체', '박진감'], '4_4': ['기하', '박주현'], '4_5': ['이동수업', 'A'], '4_6': ['미적분', '강지수'], '4_7': ['화법과언어', '허창진'] },
+    8: { '0_1': ['공강', ''], '0_2': ['소+중', '전성만'], '0_3': ['화법과언어', '선명진'], '0_4': ['영어Ⅱ', '김재우'], '0_5': ['이동수업', 'F'], '0_6': ['화법과언어', '윤효상'], '0_7': ['미적분', '허연아'], '1_1': ['화법과언어', '윤효상'], '1_2': ['이동수업', 'D'], '1_3': ['미적분', '허연아'], '1_4': ['기하', '박주현'], '1_5': ['스포츠생활2', '노한수'], '1_6': ['이동수업', 'E'], '1_7': ['영어Ⅱ', '김태호'], '2_1': ['영어Ⅱ', '김재우'], '2_2': ['이동수업', 'F'], '2_3': ['이동수업', 'D'], '2_4': ['소+중', '전성만'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['영어Ⅱ', '김태호'], '3_2': ['소+중', '전성만'], '3_3': ['기하', '박주현'], '3_4': ['이동수업', 'E'], '3_5': ['창체', '박진감'], '3_6': ['공강', ''], '3_7': ['미적분', '허연아'], '4_1': ['스포츠생활2', '노한수'], '4_2': ['이동수업', 'E'], '4_3': ['미적분', '허연아'], '4_4': ['이동수업', 'F'], '4_5': ['화법과언어', '선명진'], '4_6': ['기하', '박주현'], '4_7': ['이동수업', 'D'] },
+    9: { '0_1': ['공강', ''], '0_2': ['미적분', '허연아'], '0_3': ['스포츠생활2', '노한수'], '0_4': ['소+중', '전성만'], '0_5': ['이동수업', 'F'], '0_6': ['기하', '박주현'], '0_7': ['영어Ⅱ', '김태호'], '1_1': ['소+중', '전성만'], '1_2': ['이동수업', 'D'], '1_3': ['기하', '박주현'], '1_4': ['스포츠생활2', '노한수'], '1_5': ['미적분', '허연아'], '1_6': ['이동수업', 'E'], '1_7': ['화법과언어', '선명진'], '2_1': ['창체', '박진감'], '2_2': ['이동수업', 'F'], '2_3': ['이동수업', 'D'], '2_4': ['영어Ⅱ', '김재우'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['소+중', '전성만'], '3_2': ['화법과언어', '윤효상'], '3_3': ['화법과언어', '선명진'], '3_4': ['이동수업', 'E'], '3_5': ['미적분', '허연아'], '3_6': ['공강', ''], '3_7': ['영어Ⅱ', '김태호'], '4_1': ['미적분', '허연아'], '4_2': ['이동수업', 'E'], '4_3': ['기하', '박주현'], '4_4': ['이동수업', 'F'], '4_5': ['화법과언어', '윤효상'], '4_6': ['영어Ⅱ', '김재우'], '4_7': ['이동수업', 'D'] }
   },
   3: {
-    // 월요일
-    '0_1': '진로활동', '0_2': '공통영어2', '0_3': '통합사회2', '0_4': '공통수학2', '0_5': '공통국어2', '0_6': '인간과 경제활동', '0_7': '통합과학2',
-    // 화요일
-    '1_1': '공통국어2', '1_2': '공통수학2', '1_3': '통합과학2', '1_4': '공통국어2', '1_5': '음악 연주와 창작', '1_6': '통합과학2', '1_7': '통합사회2',
-    // 수요일
-    '2_1': '한국사2', '2_2': '통합과학2', '2_3': '공통영어2', '2_4': '과학탐구실험2', '2_6': '자율·자치활동', '2_7': '자율·자치활동',
-    // 목요일
-    '3_1': '한국사2', '3_2': '통합사회2', '3_3': '체육2', '3_4': '공통수학2', '3_5': '공통국어2', '3_7': '인간과 경제활동',
-    // 금요일
-    '4_1': '통합사회2', '4_2': '공통영어2', '4_3': '한국사2', '4_4': '음악 연주와 창작', '4_5': '공통수학2', '4_6': '체육2', '4_7': '공통영어2'
-  },
-  4: {
-    // 월요일
-    '0_1': '진로활동', '0_2': '공통수학2', '0_3': '과학탐구실험2', '0_4': '한국사2', '0_5': '공통영어2', '0_6': '통합사회2', '0_7': '공통영어2',
-    // 화요일
-    '1_1': '공통국어2', '1_2': '음악 연주와 창작', '1_3': '공통국어2', '1_4': '통합과학2', '1_5': '통합과학2', '1_6': '공통수학2', '1_7': '공통영어2',
-    // 수요일
-    '2_1': '공통수학2', '2_2': '인간과 경제활동', '2_3': '체육2', '2_4': '공통국어2', '2_6': '자율·자치활동', '2_7': '자율·자치활동',
-    // 목요일
-    '3_1': '통합사회2', '3_2': '음악 연주와 창작', '3_3': '통합과학2', '3_4': '공통국어2', '3_5': '통합사회2', '3_7': '한국사2',
-    // 금요일
-    '4_1': '통합과학2', '4_2': '공통영어2', '4_3': '통합사회2', '4_4': '인간과 경제활동', '4_5': '체육2', '4_6': '한국사2', '4_7': '공통수학2'
-  },
-  5: {
-    // 월요일
-    '0_1': '진로활동', '0_2': '통합과학2', '0_3': '공통영어2', '0_4': '통합사회2', '0_5': '공통수학2', '0_6': '한국사2', '0_7': '공통국어2',
-    // 화요일
-    '1_1': '과학탐구실험2', '1_2': '공통국어2', '1_3': '공통영어2', '1_4': '통합사회2', '1_5': '공통수학2', '1_6': '인간과 경제활동', '1_7': '한국사2',
-    // 수요일
-    '2_1': '통합과학2', '2_2': '체육2', '2_3': '통합과학2', '2_4': '통합사회2', '2_6': '자율·자치활동', '2_7': '자율·자치활동',
-    // 목요일
-    '3_1': '공통국어2', '3_2': '인간과 경제활동', '3_3': '공통수학2', '3_4': '음악 연주와 창작', '3_5': '체육2', '3_7': '통합사회2',
-    // 금요일
-    '4_1': '공통수학2', '4_2': '공통국어2', '4_3': '한국사2', '4_4': '통합과학2', '4_5': '공통영어2', '4_6': '음악 연주와 창작', '4_7': '공통영어2'
-  },
-  6: {
-    // 월요일
-    '0_1': '진로활동', '0_2': '통합과학2', '0_3': '공통수학2', '0_4': '과학탐구실험2', '0_5': '인간과 경제활동', '0_6': '체육2', '0_7': '공통영어2',
-    // 화요일
-    '1_1': '통합사회2', '1_2': '공통수학2', '1_3': '통합사회2', '1_4': '한국사2', '1_5': '공통국어2', '1_6': '공통영어2', '1_7': '공통국어2',
-    // 수요일
-    '2_1': '공통수학2', '2_2': '통합사회2', '2_3': '공통영어2', '2_4': '통합과학2', '2_6': '자율·자치활동', '2_7': '자율·자치활동',
-    // 목요일
-    '3_1': '음악 연주와 창작', '3_2': '체육2', '3_3': '공통영어2', '3_4': '통합과학2', '3_5': '한국사2', '3_7': '공통수학2',
-    // 금요일
-    '4_1': '공통국어2', '4_2': '통합과학2', '4_3': '음악 연주와 창작', '4_4': '공통국어2', '4_5': '인간과 경제활동', '4_6': '통합사회2', '4_7': '한국사2'
-  },
-  7: {
-    // 월요일
-    '0_1': '진로활동', '0_2': '한국사2', '0_3': '공통국어2', '0_4': '체육2', '0_5': '통합사회2', '0_6': '음악 연주와 창작', '0_7': '공통수학2',
-    // 화요일
-    '1_1': '인간과 경제활동', '1_2': '통합과학2', '1_3': '체육2', '1_4': '공통영어2', '1_5': '한국사2', '1_6': '공통영어2', '1_7': '통합과학2',
-    // 수요일
-    '2_1': '공통국어2', '2_2': '음악 연주와 창작', '2_3': '과학탐구실험2', '2_4': '공통수학2', '2_6': '자율·자치활동', '2_7': '자율·자치활동',
-    // 목요일
-    '3_1': '공통수학2', '3_2': '한국사2', '3_3': '통합사회2', '3_4': '공통국어2', '3_5': '공통영어2', '3_7': '인간과 경제활동',
-    // 금요일
-    '4_1': '통합과학2', '4_2': '공통국어2', '4_3': '통합사회2', '4_4': '공통수학2', '4_5': '공통영어2', '4_6': '통합과학2', '4_7': '통합사회2'
-  },
-  8: {
-    // 월요일
-    '0_1': '진로활동', '0_2': '음악 연주와 창작', '0_3': '체육2', '0_4': '통합과학2', '0_5': '통합과학2', '0_6': '공통영어2', '0_7': '한국사2',
-    // 화요일
-    '1_1': '공통영어2', '1_2': '한국사2', '1_3': '공통수학2', '1_4': '통합사회2', '1_5': '인간과 경제활동', '1_6': '통합사회2', '1_7': '음악 연주와 창작',
-    // 수요일
-    '2_1': '공통국어2', '2_2': '공통수학2', '2_3': '한국사2', '2_4': '공통국어2', '2_6': '자율·자치활동', '2_7': '자율·자치활동',
-    // 목요일
-    '3_1': '과학탐구실험2', '3_2': '공통국어2', '3_3': '통합과학2', '3_4': '공통수학2', '3_5': '공통영어2', '3_7': '통합과학2',
-    // 금요일
-    '4_1': '통합사회2', '4_2': '체육2', '4_3': '공통영어2', '4_4': '통합사회2', '4_5': '공통국어2', '4_6': '공통수학2', '4_7': '인간과 경제활동'
-  },
-  9: {
-    // 월요일
-    '0_1': '진로활동', '0_2': '공통영어2', '0_3': '공통수학2', '0_4': '통합과학2', '0_5': '인간과 경제활동', '0_6': '공통국어2', '0_7': '공통국어2',
-    // 화요일
-    '1_1': '음악 연주와 창작', '1_2': '공통영어2', '1_3': '통합과학2', '1_4': '체육2', '1_5': '통합과학2', '1_6': '통합사회2', '1_7': '인간과 경제활동',
-    // 수요일
-    '2_1': '공통수학2', '2_2': '한국사2', '2_3': '통합사회2', '2_4': '음악 연주와 창작', '2_6': '자율·자치활동', '2_7': '자율·자치활동',
-    // 목요일
-    '3_1': '한국사2', '3_2': '공통영어2', '3_3': '공통영어2', '3_4': '과학탐구실험2', '3_5': '공통수학2', '3_7': '통합과학2',
-    // 금요일
-    '4_1': '공통수학2', '4_2': '통합사회2', '4_3': '공통국어2', '4_4': '한국사2', '4_5': '체육2', '4_6': '통합사회2', '4_7': '공통국어2'
+    1: { '0_1': ['공강', ''], '0_2': ['영어권문화', '김하연'], '0_3': ['적/통', '김지훈'], '0_4': ['이동수업', 'B'], '0_5': ['영어권문화', '이미영'], '0_6': ['이동수업', 'A'], '0_7': ['화법과작문', '송철수'], '1_1': ['이동수업', 'A'], '1_2': ['창체', '김지훈'], '1_3': ['이동수업', '전B'], '1_4': ['이동수업', 'B'], '1_5': ['영어권문화', '김하연'], '1_6': ['진로와직업', '김지선'], '1_7': ['생활과과학', '나연정'], '2_1': ['적/통', '김지훈'], '2_2': ['이동수업', 'B'], '2_3': ['이동수업', '전A'], '2_4': ['화법과작문', '송동하'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['스포츠생활', '이정호'], '3_2': ['이동수업', 'A'], '3_3': ['영어권문화', '이미영'], '3_4': ['미술사', '한영란'], '3_5': ['적/통', '김지훈'], '3_6': ['공강', ''], '3_7': ['화법과작문', '송동하'], '4_1': ['생활과과학', '강선주'], '4_2': ['화법과작문', '송철수'], '4_3': ['이동수업', '전B'], '4_4': ['이동수업', 'B'], '4_5': ['적/통', '김지훈'], '4_6': ['이동수업', '전A'], '4_7': ['이동수업', 'A'] },
+    2: { '0_1': ['공강', ''], '0_2': ['스포츠생활', '이정호'], '0_3': ['미술사', '한영란'], '0_4': ['이동수업', 'B'], '0_5': ['화법과작문', '송동하'], '0_6': ['이동수업', 'A'], '0_7': ['적/통', '김지훈'], '1_1': ['이동수업', 'A'], '1_2': ['영어권문화', '이송미'], '1_3': ['이동수업', '전B'], '1_4': ['이동수업', 'B'], '1_5': ['화법과작문', '송철수'], '1_6': ['적/통', '김지훈'], '1_7': ['생활과과학', '강선주'], '2_1': ['화법과작문', '송철수'], '2_2': ['이동수업', 'B'], '2_3': ['이동수업', '전A'], '2_4': ['적/통', '김지훈'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['적/통', '김지훈'], '3_2': ['이동수업', 'A'], '3_3': ['영어권문화', '이송미'], '3_4': ['영어권문화', '김하연'], '3_5': ['진로와직업', '김지선'], '3_6': ['공강', ''], '3_7': ['생활과과학', '나연정'], '4_1': ['화법과작문', '송동하'], '4_2': ['창체', '김지훈'], '4_3': ['이동수업', '전B'], '4_4': ['이동수업', 'B'], '4_5': ['영어권문화', '김하연'], '4_6': ['이동수업', '전A'], '4_7': ['이동수업', 'A'] },
+    3: { '0_1': ['공강', ''], '0_2': ['화법과작문', '송철수'], '0_3': ['영어권문화', '김하연'], '0_4': ['이동수업', 'B'], '0_5': ['적/통', '김지훈'], '0_6': ['이동수업', 'A'], '0_7': ['생활과과학', '강선주'], '1_1': ['이동수업', 'A'], '1_2': ['화법과작문', '송동하'], '1_3': ['이동수업', '전B'], '1_4': ['이동수업', 'B'], '1_5': ['적/통', '김지훈'], '1_6': ['영어권문화', '김하연'], '1_7': ['영어권문화', '이송미'], '2_1': ['화법과작문', '송동하'], '2_2': ['이동수업', 'B'], '2_3': ['이동수업', '전A'], '2_4': ['미술사', '한영란'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['영어권문화', '이송미'], '3_2': ['이동수업', 'A'], '3_3': ['화법과작문', '송철수'], '3_4': ['적/통', '김지훈'], '3_5': ['생활과과학', '나연정'], '3_6': ['공강', ''], '3_7': ['창체', '김지훈'], '4_1': ['적/통', '김지훈'], '4_2': ['스포츠생활', '이정호'], '4_3': ['이동수업', '전B'], '4_4': ['이동수업', 'B'], '4_5': ['진로와직업', '김지선'], '4_6': ['이동수업', '전A'], '4_7': ['이동수업', 'A'] },
+    4: { '0_1': ['공강', ''], '0_2': ['화법과작문', '송동하'], '0_3': ['수사적', '안태현'], '0_4': ['이동수업', 'B'], '0_5': ['진로와직업', '김지선'], '0_6': ['이동수업', 'A'], '0_7': ['영어권문화', '이송미'], '1_1': ['이동수업', 'A'], '1_2': ['스포츠생활', '이정호'], '1_3': ['이동수업', '전B'], '1_4': ['이동수업', 'B'], '1_5': ['화법과작문', '범계은'], '1_6': ['창체', '허연아'], '1_7': ['수사적', '안태현'], '2_1': ['세문미사', '박준일'], '2_2': ['이동수업', 'B'], '2_3': ['이동수업', '전A'], '2_4': ['영어권문화', '김하연'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['미술사', '한영란'], '3_2': ['이동수업', 'A'], '3_3': ['화법과작문', '범계은'], '3_4': ['영어권문화', '이송미'], '3_5': ['수사적', '안태현'], '3_6': ['공강', ''], '3_7': ['세문미사', '박준일'], '4_1': ['수사적', '안태현'], '4_2': ['영어권문화', '김하연'], '4_3': ['이동수업', '전B'], '4_4': ['이동수업', 'B'], '4_5': ['화법과작문', '송동하'], '4_6': ['이동수업', '전A'], '4_7': ['이동수업', 'A'] },
+    5: { '0_1': ['공강', ''], '0_2': ['세문미사', '박준일'], '0_3': ['화법과작문', '송동하'], '0_4': ['이동수업', 'B'], '0_5': ['영어권문화', '이송미'], '0_6': ['이동수업', 'A'], '0_7': ['적/통', '안태현'], '1_1': ['이동수업', 'A'], '1_2': ['영어권문화', '김하연'], '1_3': ['이동수업', '전B'], '1_4': ['이동수업', 'B'], '1_5': ['진로와직업', '김지선'], '1_6': ['적/통', '안태현'], '1_7': ['화법과작문', '범계은'], '2_1': ['세문미사', '박창수'], '2_2': ['이동수업', 'B'], '2_3': ['이동수업', '전A'], '2_4': ['적/통', '안태현'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['적/통', '안태현'], '3_2': ['이동수업', 'A'], '3_3': ['스포츠생활', '이정호'], '3_4': ['화법과작문', '범계은'], '3_5': ['화법과작문', '송동하'], '3_6': ['공강', ''], '3_7': ['미술사', '한영란'], '4_1': ['영어권문화', '김하연'], '4_2': ['영어권문화', '이송미'], '4_3': ['이동수업', '전B'], '4_4': ['이동수업', 'B'], '4_5': ['창체', '허연아'], '4_6': ['이동수업', '전A'], '4_7': ['이동수업', 'A'] },
+    6: { '0_1': ['공강', ''], '0_2': ['영어권문화', '이송미'], '0_3': ['화법과작문', '범계은'], '0_4': ['이동수업', 'B'], '0_5': ['적/통', '이승재'], '0_6': ['이동수업', 'A'], '0_7': ['영어권문화', '김하연'], '1_1': ['이동수업', 'A'], '1_2': ['화법과작문', '송철수'], '1_3': ['이동수업', '전B'], '1_4': ['이동수업', 'B'], '1_5': ['적/통', '이승재'], '1_6': ['창체', '박주현'], '1_7': ['스포츠생활', '이정호'], '2_1': ['영어권문화', '이송미'], '2_2': ['이동수업', 'B'], '2_3': ['이동수업', '전A'], '2_4': ['세문미사', '박창수'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['영어권문화', '김하연'], '3_2': ['이동수업', 'A'], '3_3': ['진로와직업', '김지선'], '3_4': ['적/통', '이승재'], '3_5': ['세문미사', '박준일'], '3_6': ['공강', ''], '3_7': ['화법과작문', '송철수'], '4_1': ['적/통', '이승재'], '4_2': ['미술사', '한영란'], '4_3': ['이동수업', '전B'], '4_4': ['이동수업', 'B'], '4_5': ['화법과작문', '범계은'], '4_6': ['이동수업', '전A'], '4_7': ['이동수업', 'A'] },
+    7: { '0_1': ['공강', ''], '0_2': ['창체', '박주현'], '0_3': ['적/통', '이승재'], '0_4': ['이동수업', 'B'], '0_5': ['영어권문화', '김하연'], '0_6': ['이동수업', 'A'], '0_7': ['진로와직업', '김지선'], '1_1': ['이동수업', 'A'], '1_2': ['미술사', '한영란'], '1_3': ['이동수업', '전B'], '1_4': ['이동수업', 'B'], '1_5': ['화법과작문', '송동하'], '1_6': ['세문미사', '박창수'], '1_7': ['세문미사', '박준일'], '2_1': ['적/통', '이승재'], '2_2': ['이동수업', 'B'], '2_3': ['이동수업', '전A'], '2_4': ['영어권문화', '이송미'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['화법과작문', '송동하'], '3_2': ['이동수업', 'A'], '3_3': ['영어권문화', '김하연'], '3_4': ['스포츠생활', '이정호'], '3_5': ['적/통', '이승재'], '3_6': ['공강', ''], '3_7': ['화법과작문', '범계은'], '4_1': ['영어권문화', '이송미'], '4_2': ['화법과작문', '범계은'], '4_3': ['이동수업', '전B'], '4_4': ['이동수업', 'B'], '4_5': ['적/통', '이승재'], '4_6': ['이동수업', '전A'], '4_7': ['이동수업', 'A'] },
+    8: { '0_1': ['공강', ''], '0_2': ['이동수업', 'C'], '0_3': ['이동수업', 'D'], '0_4': ['화법과작문', '송철수'], '0_5': ['수사적', '안태현'], '0_6': ['화법과작문', '범계은'], '0_7': ['스포츠생활', '이정호'], '1_1': ['영어권문화', '김하연'], '1_2': ['세문미사', '박준일'], '1_3': ['이동수업', '전B'], '1_4': ['수사적', '안태현'], '1_5': ['이동수업', 'C'], '1_6': ['영어권문화', '이송미'], '1_7': ['화법과작문', '송철수'], '2_1': ['이동수업', 'D'], '2_2': ['화법과작문', '범계은'], '2_3': ['이동수업', '전A'], '2_4': ['진로와직업', '김지선'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['이동수업', 'C'], '3_2': ['창체', '박주현'], '3_3': ['수사적', '안태현'], '3_4': ['세문미사', '박창수'], '3_5': ['이동수업', 'D'], '3_6': ['공강', ''], '3_7': ['영어권문화', '김하연'], '4_1': ['이동수업', 'D'], '4_2': ['이동수업', 'C'], '4_3': ['이동수업', '전B'], '4_4': ['수사적', '안태현'], '4_5': ['영어권문화', '이송미'], '4_6': ['이동수업', '전A'], '4_7': ['미술사', '한영란'] },
+    9: { '0_1': ['공강', ''], '0_2': ['이동수업', 'C'], '0_3': ['이동수업', 'D'], '0_4': ['세문미사', '박창수'], '0_5': ['화법과작문', '범계은'], '0_6': ['수사적', '이승재'], '0_7': ['미술사', '한영란'], '1_1': ['화법과작문', '범계은'], '1_2': ['수사적', '이승재'], '1_3': ['이동수업', '전B'], '1_4': ['영어권문화', '이송미'], '1_5': ['이동수업', 'C'], '1_6': ['스포츠생활', '이정호'], '1_7': ['창체', '박주현'], '2_1': ['이동수업', 'D'], '2_2': ['영어권문화', '김하연'], '2_3': ['이동수업', '전A'], '2_4': ['수사적', '이승재'], '2_5': ['공강', ''], '2_6': ['창체', ''], '2_7': ['창체', ''], '3_1': ['이동수업', 'C'], '3_2': ['수사적', '이승재'], '3_3': ['세문미사', '박준일'], '3_4': ['화법과작문', '송철수'], '3_5': ['이동수업', 'D'], '3_6': ['공강', ''], '3_7': ['영어권문화', '이송미'], '4_1': ['이동수업', 'D'], '4_2': ['이동수업', 'C'], '4_3': ['이동수업', '전B'], '4_4': ['영어권문화', '김하연'], '4_5': ['화법과작문', '송철수'], '4_6': ['이동수업', '전A'], '4_7': ['진로와직업', '김지선'] }
   }
 };
 
-// 2, 3학년 정규 교과목 배정 및 보완 데이터베이스
-const KUMHO_SUPPLEMENTAL_BY_GRADE = {
-  1: KUMHO_GRADE1_OFFICIAL_TIMETABLE,
-  2: {
-    1: { '0_6': '경제 수학', '0_7': '화법과 언어', '1_6': '화법과 언어', '1_7': '영어Ⅱ', '3_7': '스포츠 생활2', '4_6': '영어Ⅱ', '4_7': '진로활동' },
-    2: { '0_6': '문학', '0_7': '영어Ⅱ', '1_6': '수학Ⅰ', '1_7': '물리학Ⅰ', '3_7': '생활과 윤리', '4_6': '체육', '4_7': '한국지리' },
-    3: { '0_6': '영어Ⅱ', '0_7': '미적분Ⅰ', '1_6': '문학', '1_7': '화학Ⅰ', '3_7': '체육', '4_6': '사회·문화', '4_7': '일본어Ⅰ' },
-    4: { '0_6': '미적분Ⅰ', '0_7': '문학', '1_6': '생명과학Ⅰ', '1_7': '영어Ⅱ', '3_7': '정치와 법', '4_6': '체육', '4_7': '수학Ⅰ' }
-  },
-  3: {
-    1: { '0_6': '독서', '0_7': '화법과 작문', '1_6': '진로와 직업', '1_7': '생활과 과학', '3_7': '화법과 작문', '4_6': '미적분', '4_7': '수능특강 영어' },
-    2: { '0_6': '미적분', '0_7': '수능특강 영어', '1_6': '독서', '1_7': '화법과 작문', '3_7': '체육탐구', '4_6': '사회문제 탐구', '4_7': '심화영어Ⅰ' },
-    3: { '0_6': '수능특강 영어', '0_7': '미적분', '1_6': '화법과 작문', '1_7': '독서', '3_7': '스포츠 생활', '4_6': '생활과 과학', '4_7': '미술사' }
-  }
+// 2학년 이동수업 시 해당 반에서 진행되는 과목·담당 선생님 매핑 (교사시간표 자료 기준)
+const KUMHO_GRADE2_MOVING_CLASS_INFO = {
+  1: { '0_3': ['정치', '정유연', 'C'], '0_7': ['경제', '박창수', 'A'], '1_3': ['경제', '박창수', 'A'], '1_5': ['경제', '박창수', 'B'], '1_7': ['정치', '정유연', 'C'], '3_3': ['정치', '정유연', 'C'], '3_7': ['경제', '박창수', 'B'], '4_1': ['경제', '박창수', 'B'], '4_5': ['경제', '박창수', 'A'] },
+  2: { '0_3': ['세계사', '백수영', 'C'], '0_7': ['세계사', '백수영', 'A'], '1_3': ['세계사', '백수영', 'A'], '1_5': ['세계사', '백수영', 'B'], '1_7': ['세계사', '백수영', 'C'], '3_3': ['세계사', '백수영', 'C'], '3_7': ['세계사', '백수영', 'B'], '4_1': ['세계사', '백수영', 'B'], '4_5': ['세계사', '백수영', 'A'] },
+  3: { '0_3': ['윤리문제', '김송이', 'C'], '0_7': ['윤리문제', '김송이', 'A'], '1_3': ['윤리문제', '김송이', 'A'], '1_5': ['정치', '정유연', 'B'], '1_7': ['윤리문제', '김송이', 'C'], '3_3': ['윤리문제', '김송이', 'C'], '3_7': ['정치', '정유연', 'B'], '4_1': ['정치', '정유연', 'B'], '4_5': ['윤리문제', '김송이', 'A'] },
+  4: { '0_3': ['한국지리', '박진감', 'C'], '0_7': ['지구', '박석호', 'A'], '1_3': ['지구', '박석호', 'A'], '1_5': ['한국지리', '박진감', 'B'], '1_7': ['한국지리', '박진감', 'C'], '3_3': ['한국지리', '박진감', 'C'], '3_7': ['한국지리', '박진감', 'B'], '4_1': ['한국지리', '박진감', 'B'], '4_5': ['지구', '박석호', 'A'] },
+  5: { '0_5': ['물질', '김윤', 'F'], '1_2': ['물질', '김윤', 'D'], '1_6': ['물질', '김윤', 'E'], '2_2': ['물질', '김윤', 'F'], '2_3': ['물질', '김윤', 'D'], '3_4': ['물질', '김윤', 'E'], '4_2': ['물질', '김윤', 'E'], '4_4': ['물질', '김윤', 'F'], '4_7': ['물질', '김윤', 'D'] },
+  6: { '0_3': ['역학', '명건희', 'C'], '0_7': ['역학', '명건희', 'A'], '1_3': ['역학', '명건희', 'A'], '1_5': ['지구', '박석호', 'B'], '1_7': ['역학', '명건희', 'C'], '3_3': ['역학', '명건희', 'C'], '3_7': ['지구', '박석호', 'B'], '4_1': ['지구', '박석호', 'B'], '4_5': ['역학', '명건희', 'A'] },
+  7: { '0_3': ['물질', '김윤', 'C'], '0_7': ['물질', '김윤', 'A'], '1_3': ['물질', '김윤', 'A'], '1_5': ['세포', '정향', 'B'], '1_7': ['물질', '김윤', 'C'], '3_3': ['물질', '김윤', 'C'], '3_7': ['세포', '정향', 'B'], '4_1': ['세포', '정향', 'B'], '4_5': ['물질', '김윤', 'A'] },
+  8: { '0_5': ['역학', '명건희', 'F'], '1_2': ['역학', '명건희', 'D'], '1_6': ['지구', '박석호', 'E'], '2_2': ['역학', '명건희', 'F'], '2_3': ['역학', '명건희', 'D'], '3_4': ['지구', '박석호', 'E'], '4_2': ['지구', '박석호', 'E'], '4_4': ['역학', '명건희', 'F'], '4_7': ['역학', '명건희', 'D'] },
+  9: { '0_5': ['지구', '박석호', 'F'], '1_2': ['세포', '정향', 'D'], '1_6': ['세포', '정향', 'E'], '2_2': ['지구', '박석호', 'F'], '2_3': ['세포', '정향', 'D'], '3_4': ['세포', '정향', 'E'], '4_2': ['세포', '정향', 'E'], '4_4': ['지구', '박석호', 'F'], '4_7': ['세포', '정향', 'D'] }
 };
 
-function getSupplementalSubject(grade, classNm, dayOffset, period) {
-  const g = parseInt(grade, 10) || 1;
-  const c = parseInt(classNm, 10) || 1;
-  const key = `${dayOffset}_${period}`;
-
-  if (g === 1) {
-    const cSafe = Math.min(Math.max(c, 1), 9);
-    if (KUMHO_GRADE1_OFFICIAL_TIMETABLE[cSafe] && KUMHO_GRADE1_OFFICIAL_TIMETABLE[cSafe][key]) {
-      return KUMHO_GRADE1_OFFICIAL_TIMETABLE[cSafe][key];
-    }
-    return '공통교과';
-  }
-
-  if (KUMHO_SUPPLEMENTAL_BY_GRADE[g] && KUMHO_SUPPLEMENTAL_BY_GRADE[g][c] && KUMHO_SUPPLEMENTAL_BY_GRADE[g][c][key]) {
-    return KUMHO_SUPPLEMENTAL_BY_GRADE[g][c][key];
-  }
-
-  // 기본 2, 3학년 대표 교과목 풀
-  if (g === 2) {
-    const pool = ['화법과 언어', '미적분Ⅰ', '영어Ⅱ', '경제 수학', '스포츠 생활2', '문학', '생활과 윤리'];
-    return pool[(c * 2 + dayOffset * 3 + period) % pool.length];
-  } else {
-    const pool = ['화법과 작문', '미적분', '수능특강 영어', '독서', '생활과 과학', '스포츠 생활', '미술사'];
-    return pool[(c * 2 + dayOffset * 3 + period) % pool.length];
-  }
+function getGrade2MovingClassInfo(grade, classNm, dayOffset, period) {
+  if (parseInt(grade, 10) !== 2) return null;
+  const c = Math.min(Math.max(parseInt(classNm, 10) || 1, 1), 9);
+  const entry = KUMHO_GRADE2_MOVING_CLASS_INFO[c] && KUMHO_GRADE2_MOVING_CLASS_INFO[c][`${dayOffset}_${period}`];
+  if (!Array.isArray(entry)) return null;
+  return { subject: entry[0], teacher: entry[1], code: entry[2] };
 }
 
-// 주간 5일(월~금) 실제 시간표 획득 (1학년 공식 시간표 0ms 직접 생성 / 2, 3학년 로컬 캐시 및 병렬 실시간 API)
+function getOfficialSlotData(grade, classNm, dayOffset, period) {
+  const g = Math.min(Math.max(parseInt(grade, 10) || 1, 1), 3);
+  const c = Math.min(Math.max(parseInt(classNm, 10) || 1, 1), 9);
+  const key = `${dayOffset}_${period}`;
+  const entry = KUMHO_OFFICIAL_TIMETABLE[g] && KUMHO_OFFICIAL_TIMETABLE[g][c] && KUMHO_OFFICIAL_TIMETABLE[g][c][key];
+  if (Array.isArray(entry)) {
+    return { subject: entry[0] || '공강', teacher: entry[1] || '' };
+  }
+  return { subject: '공강', teacher: '' };
+}
+
+function getSupplementalSubject(grade, classNm, dayOffset, period) {
+  return getOfficialSlotData(grade, classNm, dayOffset, period).subject;
+}
+
+// 주간 5일(월~금) 공식 시간표 획득 (1~3학년 전 학급 내장 마스터 시간표 0ms 즉시 반환)
 async function fetchWeeklyTimetable(grade, classNm, fromYmd, toYmd, forceRefresh = false) {
-  const safeGrade = parseInt(grade, 10) || 1;
+  const safeGrade = Math.min(Math.max(parseInt(grade, 10) || 1, 1), 3);
   const safeClass = Math.min(Math.max(parseInt(classNm, 10) || 1, 1), 9);
-  const cacheKey = `kumho_real_tt_v7_${safeGrade}_${safeClass}_${fromYmd}_${toYmd}`;
+  const cacheKey = `kumho_real_tt_v8_${safeGrade}_${safeClass}_${fromYmd}_${toYmd}`;
   const monday = parseYMDString(fromYmd);
 
-  // 1) 1학년의 경우 학교 공식 개편안(2026.09.12) 내장 마스터 시간표를 네트워크·스토리지 영향 없이 0ms 즉시 생성 반환
-  if (safeGrade === 1) {
-    if (!forceRefresh && Array.isArray(state.cache.timetables[cacheKey]) && state.cache.timetables[cacheKey].length > 0) {
-      return state.cache.timetables[cacheKey];
-    }
-    const classTable = KUMHO_GRADE1_OFFICIAL_TIMETABLE[safeClass] || KUMHO_GRADE1_OFFICIAL_TIMETABLE[1];
-    const rows = [];
-    for (let offset = 0; offset < 5; offset++) {
-      const targetDate = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + offset);
-      const ymd = formatDateYYYYMMDD(targetDate);
-      for (let p = 1; p <= 7; p++) {
-        const sub = classTable[`${offset}_${p}`];
-        if (sub) {
-          rows.push({
-            ATPT_OFCDC_SC_CODE: CONFIG.ATPT_OFCDC_SC_CODE,
-            SD_SCHUL_CODE: CONFIG.SD_SCHUL_CODE,
-            AY: '2026',
-            SEM: '2',
-            ALL_TI_YMD: ymd,
-            GRADE: '1',
-            CLASS_NM: String(safeClass),
-            PERIO: String(p),
-            ITRT_CNTNT: sub
-          });
-        }
-      }
-    }
-    state.cache.timetables[cacheKey] = rows;
-    return rows;
-  }
-
-  // 2) 메모리 캐시 확인 (2, 3학년)
   if (!forceRefresh && Array.isArray(state.cache.timetables[cacheKey]) && state.cache.timetables[cacheKey].length > 0) {
     return state.cache.timetables[cacheKey];
   }
 
-  // 3) 로컬스토리지 영구 캐시 확인 (6시간 유효, 빈 배열 제외)
-  if (!forceRefresh) {
-    try {
-      const saved = localStorage.getItem(cacheKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && Array.isArray(parsed.rows) && parsed.rows.length > 0 && (Date.now() - (parsed.timestamp || 0)) < 1000 * 60 * 60 * 6) {
-          state.cache.timetables[cacheKey] = parsed.rows;
-          return parsed.rows;
-        }
-      }
-    } catch (e) {
-      console.warn('LocalStorage read error:', e);
+  const classTable = (KUMHO_OFFICIAL_TIMETABLE[safeGrade] && KUMHO_OFFICIAL_TIMETABLE[safeGrade][safeClass]) || KUMHO_OFFICIAL_TIMETABLE[1][1];
+  const rows = [];
+  for (let offset = 0; offset < 5; offset++) {
+    const targetDate = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + offset);
+    const ymd = formatDateYYYYMMDD(targetDate);
+    for (let p = 1; p <= 7; p++) {
+      const entry = classTable[`${offset}_${p}`];
+      const sub = Array.isArray(entry) ? (entry[0] || '공강') : '공강';
+      const teacher = Array.isArray(entry) ? (entry[1] || '') : '';
+      rows.push({
+        ATPT_OFCDC_SC_CODE: CONFIG.ATPT_OFCDC_SC_CODE,
+        SD_SCHUL_CODE: CONFIG.SD_SCHUL_CODE,
+        AY: '2026',
+        SEM: '2',
+        ALL_TI_YMD: ymd,
+        GRADE: String(safeGrade),
+        CLASS_NM: String(safeClass),
+        PERIO: String(p),
+        ITRT_CNTNT: sub,
+        TEACHER_NM: teacher
+      });
     }
   }
-
-  // 4) 2, 3학년의 경우 나이스 Open API로 5일치를 동시 병렬 요청 (0.2~0.5초 고속 수신)
-  const weekYmds = [];
-  for (let i = 0; i < 5; i++) {
-    const targetDate = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
-    weekYmds.push(formatDateYYYYMMDD(targetDate));
-  }
-
-  const dayResults = await Promise.all(
-    weekYmds.map(ymd => fetchSingleDayTimetable(safeGrade, safeClass, ymd))
-  );
-
-  const allRows = dayResults.flat();
-
-  state.cache.timetables[cacheKey] = allRows;
-  if (allRows.length > 0) {
-    try {
-      localStorage.setItem(cacheKey, JSON.stringify({
-        timestamp: Date.now(),
-        rows: allRows
-      }));
-    } catch (e) {}
-  }
-
-  return allRows;
+  state.cache.timetables[cacheKey] = rows;
+  return rows;
 }
-
 // 시간표 및 일정 제목에서 괄호 등 부가 표기 제거 및 정기시험 통일 헬퍼
 function stripExtraAnnotations(title) {
   if (!title) return '';
@@ -3404,9 +3248,9 @@ async function renderTimetable(grade = state.selectedGrade, classNm = state.sele
       weekRangeEl.textContent = `${mStr} (월) ~ ${fStr} (금)`;
     }
 
-    // 캐시 여부 확인 및 첫 로딩/새로고침 시 스켈레톤 로딩 UI 표시 (1학년은 0ms 내장 데이터이므로 로딩 스피너 생략)
-    const cacheKey = `kumho_real_tt_v7_${grade}_${classNm}_${fromYmd}_${toYmd}`;
-    const isCached = (grade === 1) || (!forceRefresh && !!(state.cache.timetables[cacheKey] || localStorage.getItem(cacheKey)));
+    // 1~3학년 전 학급 공식 시간표가 내장되어 있으므로 0ms 즉시 렌더링
+    const cacheKey = `kumho_real_tt_v8_${grade}_${classNm}_${fromYmd}_${toYmd}`;
+    const isCached = true;
     if (weekContainer && !isCached) {
       weekContainer.innerHTML = `
         <div class="col-span-full bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-8 text-center space-y-2.5">
@@ -3488,60 +3332,54 @@ async function renderTimetable(grade = state.selectedGrade, classNm = state.sele
       const periods = [];
       for (let p = 1; p <= 7; p++) {
         const row = periodMap[p];
+        const officialSlot = getOfficialSlotData(grade, classNm, d.offset, p);
         let subject = '';
+        let teacher = '';
         let isFree = false;
         let isChangche = false;
         let freeNote = '';
 
         if (dayType === 'regular') {
-          if (d.offset === 2 && p === 5) {
-            // 수요일 5교시: 공강 (자율)
+          subject = (row && row.ITRT_CNTNT && row.ITRT_CNTNT.trim()) ? row.ITRT_CNTNT.trim() : officialSlot.subject;
+          teacher = (row && row.TEACHER_NM !== undefined) ? String(row.TEACHER_NM || '').trim() : officialSlot.teacher;
+
+          if (!subject || subject === '공강') {
             subject = '공강';
+            teacher = '';
             isFree = true;
             freeNote = '자율';
-          } else if (d.offset === 3 && p === 6) {
-            // 목요일 6교시: 공강 (자율)
-            subject = '공강';
-            isFree = true;
-            freeNote = '자율';
-          } else {
-            const hasNeis = row && row.ITRT_CNTNT && row.ITRT_CNTNT.trim() !== '' && !row.ITRT_CNTNT.includes('휴업') && row.ITRT_CNTNT !== '공강';
-            if (hasNeis) {
-              subject = row.ITRT_CNTNT.trim();
-            } else {
-              subject = getSupplementalSubject(grade, classNm, d.offset, p);
-            }
-
-            // 창체 판정: 월요일 1교시, 수요일 6~7교시, 또는 과목명
-            if ((d.offset === 0 && p === 1) || (d.offset === 2 && (p === 6 || p === 7)) ||
-                subject === '진로활동' || subject === '자율·자치활동' || subject.includes('동아리') || subject.includes('창체')) {
-              isChangche = true;
-            }
-
-            if (!subject || subject === '공강') {
-              subject = '공강';
-              isFree = true;
-              freeNote = '자율';
-            }
+          } else if (subject === '창체' || subject === '진로활동' || subject === '자율·자치활동' || subject.includes('동아리') || subject.includes('창체')) {
+            isChangche = true;
           }
         }
 
-        // 사용자 시간표 수정(임시/고정 과목명 변동) 적용
+        // 사용자 시간표 수정(임시/고정 과목명·선생님 변동) 적용
         const slotKeyForOverride = `g${grade}_c${classNm}_d${d.offset + 1}_p${p}`;
         const slotMetaForOverride = (state.customTimetableMeta && state.customTimetableMeta[slotKeyForOverride]) || null;
         const effOverride = getEffectiveSlotOverride(slotMetaForOverride, fromYmd);
         let isModified = false;
+        let movingInfo = (!effOverride.customSubject && subject === '이동수업')
+          ? getGrade2MovingClassInfo(grade, classNm, d.offset, p)
+          : null;
         if (effOverride.customSubject) {
           subject = effOverride.customSubject;
           isModified = true;
           isFree = (subject === '공강');
           freeNote = isFree ? '자율' : '';
+          if (isFree && !effOverride.customTeacher) teacher = '';
           isChangche = (subject === '진로활동' || subject === '자율·자치활동' || subject.includes('동아리') || subject.includes('창체'));
+          movingInfo = null;
+        }
+        if (effOverride.customTeacher) {
+          teacher = effOverride.customTeacher;
+          isModified = true;
         }
 
         periods.push({
           perio: p,
           subject,
+          teacher,
+          movingInfo,
           isFree,
           isChangche,
           isModified,
@@ -3757,11 +3595,8 @@ async function renderTimetable(grade = state.selectedGrade, classNm = state.sele
               const periodItem = d.periods.find(item => item.perio === p);
               const slotKey = `g${grade}_c${classNm}_d${d.dayIndex}_p${p}`;
               const meta = (state.customTimetableMeta && state.customTimetableMeta[slotKey]) || {};
-              const effMeta = getEffectiveSlotOverride(meta, fromYmd);
-              const hideTeacher = !effMeta.teacher && isTeacherDisabledSlot(periodItem.subject, d.dayIndex, p);
-              const teacher = hideTeacher ? '' : effMeta.teacher;
               const schedules = getSlotSchedulesForWeek(meta, fromYmd);
-              const teacherDisplay = teacher ? (teacher.endsWith('T') || teacher.endsWith('t') ? teacher : `${teacher}T`) : '';
+              const teacherDisplay = formatOfficialTeacherDisplay(periodItem.teacher);
 
               tableHtml += `
                 <td class="p-1.5 sm:p-2 border-r border-b border-slate-200 dark:border-slate-700 align-middle ${todayColClass}">
@@ -3783,14 +3618,20 @@ async function renderTimetable(grade = state.selectedGrade, classNm = state.sele
                         </div>
                       `;
                     })()}
-                    <div class="tt-slot-subject font-extrabold text-xs sm:text-sm truncate" title="${periodItem.subject}">
-                      ${renderResponsiveSubjectHtml(periodItem.subject)}
+                    <div class="tt-slot-subject font-extrabold text-xs sm:text-sm truncate" title="${periodItem.subject}${periodItem.movingInfo ? ` (${periodItem.movingInfo.subject} · ${periodItem.movingInfo.teacher}T)` : ''}">
+                      ${renderResponsiveSubjectHtml(periodItem.subject)}${periodItem.movingInfo ? `<div class="text-[9px] font-bold text-brand-600 dark:text-brand-300 leading-tight mt-0.5 truncate">(${periodItem.movingInfo.subject}·${periodItem.movingInfo.teacher}T)</div>` : ''}
                     </div>
                     ${teacherDisplay ? `<div class="tt-slot-teacher text-[10px] text-slate-400 dark:text-slate-400 font-medium truncate mt-0.5">${teacherDisplay}</div>` : ''}
-                    <div class="tt-slot-subtag flex items-center justify-center space-x-1 mt-0.5">
-                      ${periodItem.isChangche ? '<span class="text-[9px] px-1.5 py-0.2 rounded bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 font-bold">창체</span>' : ''}
-                      ${periodItem.isFree ? `<span class="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-700 text-slate-400 font-medium">${periodItem.freeNote || '공강'}</span>` : ''}
-                    </div>
+                    ${(() => {
+                      const showChangcheTag = periodItem.isChangche && (periodItem.subject || '').trim() !== '창체';
+                      const freeLabel = (periodItem.freeNote || '공강').trim();
+                      const showFreeTag = periodItem.isFree && freeLabel && freeLabel !== (periodItem.subject || '').trim();
+                      if (!showChangcheTag && !showFreeTag) return '';
+                      return `<div class="tt-slot-subtag flex items-center justify-center space-x-1 mt-0.5">
+                        ${showChangcheTag ? '<span class="text-[9px] px-1.5 py-0.2 rounded bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 font-bold">창체</span>' : ''}
+                        ${showFreeTag ? `<span class="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-700 text-slate-400 font-medium">${freeLabel}</span>` : ''}
+                      </div>`;
+                    })()}
                   </div>
                 </td>
               `;
@@ -3895,10 +3736,7 @@ async function renderTimetable(grade = state.selectedGrade, classNm = state.sele
             const periodRows = todayDayData.periods.map(item => {
               const slotKey = `g${grade}_c${classNm}_d${todayDayData.dayIndex}_p${item.perio}`;
               const meta = (state.customTimetableMeta && state.customTimetableMeta[slotKey]) || {};
-              const effMeta = getEffectiveSlotOverride(meta, todayMondayYmd);
-              const hideTeacher = !effMeta.teacher && isTeacherDisabledSlot(item.subject, todayDayData.dayIndex, item.perio);
-              const teacher = hideTeacher ? '' : effMeta.teacher;
-              const teacherDisplay = teacher ? (teacher.endsWith('T') || teacher.endsWith('t') ? teacher : `${teacher}T`) : '';
+              const teacherDisplay = formatOfficialTeacherDisplay(item.teacher);
               return { item, slotKey, meta, teacherDisplay, schedules: getSlotSchedulesForWeek(meta, todayMondayYmd) };
             });
 
@@ -3906,7 +3744,7 @@ async function renderTimetable(grade = state.selectedGrade, classNm = state.sele
             state.homeTodayPeriods = periodRows.map(r => ({
               perio: r.item.perio,
               subject: r.item.subject,
-              teacher: r.teacherDisplay,
+              teacher: r.item.movingInfo ? `${r.item.movingInfo.subject} · ${r.item.movingInfo.teacher}T` : r.teacherDisplay,
               isFree: r.item.isFree
             }));
 
@@ -3944,7 +3782,7 @@ async function renderTimetable(grade = state.selectedGrade, classNm = state.sele
                      data-subject="${item.subject}">
                   <div class="flex items-center gap-2.5 xl:gap-3 min-w-0 flex-1">
                     <span class="hp-num ${numTone}">${item.perio}</span>
-                    <span class="hp-subject ${subjectTone}" title="${item.subject}">${item.subject}</span>
+                    <span class="hp-subject ${subjectTone}" title="${item.subject}${item.movingInfo ? ` (${item.movingInfo.subject} · ${item.movingInfo.teacher}T)` : ''}">${item.subject}${item.movingInfo ? ` <span class="text-xs xl:text-sm font-bold opacity-75">(${item.movingInfo.subject} · ${item.movingInfo.teacher}T)</span>` : ''}</span>
                   </div>
                   <div class="hp-right flex items-center gap-1.5 xl:gap-2 shrink-0">
                     ${isNowActive ? `
@@ -3967,11 +3805,17 @@ async function renderTimetable(grade = state.selectedGrade, classNm = state.sele
                         </div>
                       `;
                     })()}
-                    ${item.isFree ? `
-                      <span class="hp-desktop-type-tag text-xs px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-400 font-semibold whitespace-nowrap">${item.freeNote || '공강'}</span>
-                    ` : item.isChangche ? `
-                      <span class="hp-desktop-type-tag text-xs px-2 py-0.5 rounded-md bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 font-bold whitespace-nowrap">창체</span>
-                    ` : ''}
+                    ${(() => {
+                      const subjText = (item.subject || '').trim();
+                      const freeLabel = (item.freeNote || '공강').trim();
+                      if (item.isFree && freeLabel && freeLabel !== subjText) {
+                        return `<span class="hp-desktop-type-tag text-xs px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-400 font-semibold whitespace-nowrap">${freeLabel}</span>`;
+                      }
+                      if (item.isChangche && subjText !== '창체') {
+                        return `<span class="hp-desktop-type-tag text-xs px-2 py-0.5 rounded-md bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 font-bold whitespace-nowrap">창체</span>`;
+                      }
+                      return '';
+                    })()}
                     ${teacherDisplay ? `<span class="hp-teacher ${isNowActive ? '!text-brand-600 dark:!text-brand-400 font-bold' : ''}">${teacherDisplay}</span>` : ''}
                   </div>
                 </div>
@@ -4074,10 +3918,7 @@ function renderMobileTimetableDayPanel(daysData, grade, classNm, fromYmd) {
         ${activeDay.periods.map(pItem => {
           const slotKey = `g${grade}_c${classNm}_d${activeDay.dayIndex}_p${pItem.perio}`;
           const meta = (state.customTimetableMeta && state.customTimetableMeta[slotKey]) || {};
-          const effMeta = getEffectiveSlotOverride(meta, fromYmd);
-          const hideTeacher = !effMeta.teacher && isTeacherDisabledSlot(pItem.subject, activeDay.dayIndex, pItem.perio);
-          const teacher = hideTeacher ? '' : effMeta.teacher;
-          const teacherDisplay = teacher ? (teacher.endsWith('T') || teacher.endsWith('t') ? teacher : `${teacher}T`) : '';
+          const teacherDisplay = formatOfficialTeacherDisplay(pItem.teacher);
           const schedules = getSlotSchedulesForWeek(meta, fromYmd);
 
           const tagColorMap = {
@@ -4125,10 +3966,10 @@ function renderMobileTimetableDayPanel(daysData, grade, classNm, fromYmd) {
                   }">${pItem.perio}</span>
                   <div class="min-w-0">
                     <div class="flex items-center gap-1.5 flex-wrap">
-                      <span class="text-sm font-extrabold ${pItem.isFree ? 'text-slate-400' : 'text-slate-900 dark:text-white'}">${pItem.subject}</span>
+                      <span class="text-sm font-extrabold ${pItem.isFree ? 'text-slate-400' : 'text-slate-900 dark:text-white'}">${pItem.subject}${pItem.movingInfo ? ` <span class="text-[11px] font-bold text-slate-500 dark:text-slate-400">(${pItem.movingInfo.subject} · ${pItem.movingInfo.teacher}T)</span>` : ''}</span>
                       ${teacherDisplay ? `<span class="text-xs font-semibold text-slate-400">${teacherDisplay}</span>` : ''}
-                      ${pItem.isChangche ? '<span class="text-[10px] px-1.5 py-0.2 rounded bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 font-bold">창체</span>' : ''}
-                      ${pItem.isFree ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-700 text-slate-400 font-medium">${pItem.freeNote || '공강'}</span>` : ''}
+                      ${pItem.isChangche && (pItem.subject || '').trim() !== '창체' ? '<span class="text-[10px] px-1.5 py-0.2 rounded bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 font-bold">창체</span>' : ''}
+                      ${pItem.isFree && (pItem.freeNote || '공강').trim() !== (pItem.subject || '').trim() ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-700 text-slate-400 font-medium">${pItem.freeNote || '공강'}</span>` : ''}
                     </div>
                     <div class="text-[11px] text-slate-400 font-mono">${pItem.time}</div>
                   </div>
@@ -4305,7 +4146,7 @@ function initEventListeners() {
     const friday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 4);
     const fromYmd = formatDateYYYYMMDD(monday);
     const toYmd = formatDateYYYYMMDD(friday);
-    const cacheKey = `kumho_real_tt_v7_${state.selectedGrade}_${state.selectedClass}_${fromYmd}_${toYmd}`;
+    const cacheKey = `kumho_real_tt_v8_${state.selectedGrade}_${state.selectedClass}_${fromYmd}_${toYmd}`;
     delete state.cache.timetables[cacheKey];
     try {
       localStorage.removeItem(cacheKey);
@@ -4372,7 +4213,7 @@ function initEventListeners() {
   // ESC 키로 모든 모달 닫기
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      ['modal-settings', 'modal-school-info', 'modal-dday-setting', 'modal-timetable-detail', 'modal-update-notice', 'modal-gallery-lightbox', 'modal-gallery-crop'].forEach(id => closeModal(id));
+      ['modal-settings', 'modal-school-info', 'modal-dday-setting', 'modal-timetable-detail', 'modal-update-notice', 'modal-gallery-lightbox', 'modal-gallery-crop', 'modal-widget-preview'].forEach(id => closeModal(id));
       const qrModal = document.getElementById('modal-gallery-qr');
       if (qrModal && !qrModal.classList.contains('hidden')) {
         closeModal('modal-gallery-qr');
@@ -4443,7 +4284,7 @@ function initEventListeners() {
     }
   });
 
-  document.querySelectorAll('#modal-settings, #modal-school-info, #modal-dday-setting, #modal-timetable-detail, #modal-update-notice, #modal-gallery-qr, #modal-gallery-lightbox, #modal-gallery-crop').forEach(modal => {
+  document.querySelectorAll('#modal-settings, #modal-school-info, #modal-dday-setting, #modal-timetable-detail, #modal-update-notice, #modal-gallery-qr, #modal-gallery-lightbox, #modal-gallery-crop, #modal-widget-preview').forEach(modal => {
     modal.addEventListener('click', (e) => {
       if (e.target === modal) {
         modal.classList.add('hidden');
@@ -4464,79 +4305,65 @@ const CLASS_DUTY_STORAGE_KEY = 'kumho_class_duty_v1';
 const PICKER_CONFIG_STORAGE_KEY = 'kumho_random_picker_v1';
 const CUSTOM_LINKS_STORAGE_KEY = 'kumho_custom_links_v1';
 
+const BOARD_GRID_COLS = 3;
+const BOARD_GRID_ROWS = 6;
+const BOARD_TOTAL_CELLS = BOARD_GRID_COLS * BOARD_GRID_ROWS;
+const WIDGET_BLOCK_LAYOUT_STORAGE_KEY = 'kumho_widget_blocks_v2';
+
 const DASHBOARD_WIDGET_CATALOG = [
-  // 기본 보드 위젯 (7종)
-  { id: 'live_period', name: '실시간 교시 상황판', category: 'core', catLabel: '기본 보드', icon: 'radio', defaultCol: 'left', desc: '현재 교시·수업 과목 및 쉬는 시간 다음 수업을 실시간 표시합니다.' },
-  { id: 'today_timetable', name: '오늘 우리반 시간표', category: 'core', catLabel: '기본 보드', icon: 'clock', defaultCol: 'left', desc: '오늘 1~7교시 시간표, 현재 교시(NOW), 선생님·일정 배지를 표시합니다.' },
-  { id: 'live_clock', name: '오늘 날짜 · 현재 시각', category: 'core', catLabel: '기본 보드', icon: 'calendar-clock', defaultCol: 'center', desc: '오늘 날짜와 초 단위 실시간 디지털 시계를 표시합니다.' },
-  { id: 'today_meal', name: '오늘의 급식', category: 'core', catLabel: '기본 보드', icon: 'utensils', defaultCol: 'center', desc: '오늘의 중식·석식 식단과 열량(Kcal)을 표시합니다.' },
-  { id: 'primary_dday', name: '주요 D-Day 배너', category: 'core', catLabel: '기본 보드', icon: 'target', defaultCol: 'right', desc: '우리 반 대표 목표 일정 카운트다운과 금호고 구호를 표시합니다.' },
-  { id: 'hourly_weather', name: '실시간 시간별 날씨', category: 'core', catLabel: '기본 보드', icon: 'cloud-sun', defaultCol: 'right', desc: '금호고(운암2동) 현재 ~ +3시간 기온 그래프와 강수확률을 표시합니다.' },
-  { id: 'upcoming_schedule', name: '다가오는 학사일정', category: 'core', catLabel: '기본 보드', icon: 'calendar', defaultCol: 'right', desc: '다가오는 금호고 학사일정 3개와 학교 공식 바로가기를 표시합니다.' },
+  // 기본 보드 위젯 (7종) - 각 위젯은 최적 비율(w × h)로 크기 고정
+  { id: 'live_period',       name: '실시간 교시 상황판',           w: 1, h: 1, tone: 'blue',    category: 'core',  catLabel: '기본 보드', icon: 'radio',           desc: '현재 교시·수업 과목 및 쉬는 시간 다음 수업을 실시간 표시합니다.' },
+  { id: 'live_clock',        name: '오늘 날짜 · 현재 시각',        w: 1, h: 1, tone: 'sky',     category: 'core',  catLabel: '기본 보드', icon: 'calendar-clock',  desc: '오늘 날짜와 초 단위 실시간 디지털 시계를 표시합니다.' },
+  { id: 'today_timetable',   name: '오늘 우리반 시간표',           w: 1, h: 5, tone: 'indigo',  category: 'core',  catLabel: '기본 보드', icon: 'clock',           desc: '오늘 1~7교시 시간표, 현재 교시(NOW), 선생님·일정 배지를 표시합니다.' },
+  { id: 'today_meal',        name: '오늘 · 내일 급식',             w: 1, h: 5, tone: 'emerald', category: 'core',  catLabel: '기본 보드', icon: 'utensils',        desc: '오늘과 내일(다음 등교일) 중식·석식 식단을 버튼 하나로 전환해 확인합니다.' },
+  { id: 'primary_dday',      name: '주요 D-Day 배너',              w: 1, h: 2, tone: 'blue',    category: 'core',  catLabel: '기본 보드', icon: 'target',          desc: '우리 반 대표 목표 일정 카운트다운과 금호고 구호를 표시합니다.' },
+  { id: 'hourly_weather',    name: '실시간 날씨 · 미세먼지',       w: 1, h: 2, tone: 'sky',     category: 'core',  catLabel: '기본 보드', icon: 'cloud-sun',       desc: '금호고 시간별 기온·강수확률과 실시간 미세먼지·야외 체육 안내를 함께 보여줍니다.' },
+  { id: 'upcoming_schedule', name: '다가오는 학사일정',            w: 1, h: 2, tone: 'indigo',  category: 'core',  catLabel: '기본 보드', icon: 'calendar',        desc: '다가오는 금호고 학사일정 3개와 학교 공식 바로가기를 표시합니다.' },
 
-  // 학급 · 수업 실용 위젯 (6종)
-  { id: 'tasks_todo', name: '수행평가 · 과제 모아보기', category: 'class', catLabel: '학급·수업', icon: 'clipboard-check', defaultCol: 'center', desc: '시간표에 등록한 수행평가·준비물·숙제를 한곳에 모아 보여줍니다.' },
-  { id: 'class_notice', name: '우리반 공지 · 알림장', category: 'class', catLabel: '학급·수업', icon: 'megaphone', defaultCol: 'center', desc: '학급 전달사항과 제출 기한 메모를 작성·체크하는 알림 보드입니다.' },
-  { id: 'class_duty', name: '우리반 주번 · 당번 안내', category: 'class', catLabel: '학급·수업', icon: 'users', defaultCol: 'left', desc: '이번 주 주번, 칠판·환기, 청소 구역 담당을 게시하고 편집합니다.' },
-  { id: 'study_timer', name: '수업 · 자습 타이머', category: 'class', catLabel: '학급·수업', icon: 'timer', defaultCol: 'right', desc: '모둠 활동·발표·야간자율학습용 카운트다운 및 종료 차임벨 타이머입니다.' },
-  { id: 'random_picker', name: '랜덤 번호 추첨기', category: 'class', catLabel: '학급·수업', icon: 'shuffle', defaultCol: 'right', desc: '반 번호 범위에서 중복 제외 옵션으로 발표자·당번을 공정하게 뽑습니다.' },
-  { id: 'class_gallery', name: '우리반 사진첩', category: 'class', catLabel: '학급·수업', icon: 'images', defaultCol: 'right', desc: '기기 사진 업로드 및 QR 코드로 스마트폰 사진을 모아 옆으로 넘겨보는 사진첩입니다.' },
-
-  // 급식 · 기상 확장 위젯 (2종)
-  { id: 'tomorrow_meal', name: '다음 급식 미리보기', category: 'life', catLabel: '급식·기상', icon: 'sparkles', defaultCol: 'center', desc: '내일(주말엔 다음 등교일) 중식·석식 메뉴를 미리 확인합니다.' },
-  { id: 'air_quality', name: '미세먼지 · 야외 체육 안내', category: 'life', catLabel: '급식·기상', icon: 'wind', defaultCol: 'right', desc: '금호고 실시간 미세먼지(PM10/PM2.5)·자외선과 야외 체육 적합도를 안내합니다.' },
-
-  // 일정 · 학습 동기부여 위젯 (2종)
-  { id: 'daily_word_quote', name: '오늘의 영단어 · 명언', category: 'study', catLabel: '일정·학습', icon: 'book-marked', defaultCol: 'center', desc: '매일 자동 갱신되는 수능 필수 영단어 2개와 학습 응원 명언입니다.' },
-  { id: 'custom_links', name: '나만의 바로가기', category: 'study', catLabel: '일정·학습', icon: 'compass', defaultCol: 'right', desc: '리로스쿨, EBSi 등 원하는 학습 사이트 링크를 직접 추가·편집합니다.' }
+  // 학급 · 수업 · 학습 위젯 (7종)
+  { id: 'tasks_todo',        name: '수행평가 · 과제 모아보기',     w: 1, h: 2, tone: 'rose',    category: 'class', catLabel: '학급·수업', icon: 'clipboard-check', desc: '시간표에 등록한 수행평가·준비물·숙제를 한곳에 모아 보여줍니다.' },
+  { id: 'class_notice',      name: '우리반 공지 · 알림장',         w: 1, h: 3, tone: 'amber',   category: 'class', catLabel: '학급·수업', icon: 'megaphone',       desc: '학급 전달사항과 제출 기한 메모를 작성·체크하는 알림 보드입니다.' },
+  { id: 'class_duty',        name: '우리반 주번 · 당번 안내',      w: 1, h: 2, tone: 'emerald', category: 'class', catLabel: '학급·수업', icon: 'users',           desc: '이번 주 주번, 칠판·환기, 청소 구역 담당을 게시하고 편집합니다.' },
+  { id: 'study_timer',       name: '수업 도구 (타이머 · 추첨기)',  w: 1, h: 2, tone: 'violet',  category: 'class', catLabel: '학급·수업', icon: 'timer',           desc: '수업·자습 타이머와 랜덤 번호 추첨기를 탭으로 전환해 한곳에서 사용합니다.' },
+  { id: 'class_gallery',     name: '우리반 사진첩',                w: 1, h: 3, tone: 'rose',    category: 'class', catLabel: '학급·수업', icon: 'images',          desc: '기기 사진 업로드 및 QR 코드로 스마트폰 사진을 모아 옆으로 넘겨보는 사진첩입니다.' },
+  { id: 'daily_word_quote',  name: '오늘의 영단어',                w: 1, h: 2, tone: 'sky',     category: 'study', catLabel: '일정·학습', icon: 'book-marked',     desc: '매일 자동 갱신되는 수능 필수 영단어 2개를 카드 형태로 학습합니다.' },
+  { id: 'custom_links',      name: '나만의 바로가기',              w: 1, h: 2, tone: 'violet',  category: 'study', catLabel: '일정·학습', icon: 'compass',         desc: '리로스쿨, EBSi 등 원하는 학습 사이트 링크를 직접 추가·편집합니다.' }
 ];
 
-const WIDGET_SLOT_DEFS = [
-  { slotId: 'L1', col: 'left',   label: '좌측 상단', sizeHint: '상단 바' },
-  { slotId: 'L2', col: 'left',   label: '좌측 메인', sizeHint: '대형 칸' },
-  { slotId: 'C1', col: 'center', label: '중앙 상단', sizeHint: '상단 바' },
-  { slotId: 'C2', col: 'center', label: '중앙 메인', sizeHint: '대형 칸' },
-  { slotId: 'R1', col: 'right',  label: '우측 상단', sizeHint: '중형 칸' },
-  { slotId: 'R2', col: 'right',  label: '우측 중단', sizeHint: '중형 칸' },
-  { slotId: 'R3', col: 'right',  label: '우측 하단', sizeHint: '중형 칸' }
-];
-
-const COMPACT_BAR_WIDGET_IDS = new Set(['live_period', 'live_clock']);
-const MAJOR_BOARD_WIDGET_IDS = new Set(['today_timetable', 'today_meal']);
+const WIDGET_META_MAP = Object.fromEntries(DASHBOARD_WIDGET_CATALOG.map(w => [w.id, w]));
 
 const WIDGET_LAYOUT_PRESETS = {
-  default: {
-    L1: 'live_period',
-    L2: 'today_timetable',
-    C1: 'live_clock',
-    C2: 'today_meal',
-    R1: 'primary_dday',
-    R2: 'hourly_weather',
-    R3: 'upcoming_schedule'
-  },
-  classroom: {
-    L1: 'live_period',
-    L2: 'today_timetable',
-    C1: 'live_clock',
-    C2: 'class_notice',
-    R1: 'class_duty',
-    R2: 'study_timer',
-    R3: 'random_picker'
-  },
-  study: {
-    L1: 'live_period',
-    L2: 'today_timetable',
-    C1: 'live_clock',
-    C2: 'tasks_todo',
-    R1: 'primary_dday',
-    R2: 'daily_word_quote',
-    R3: 'today_meal'
-  }
+  default: [
+    { id: 'live_period',       col: 0, row: 0 },
+    { id: 'today_timetable',   col: 0, row: 1 },
+    { id: 'live_clock',        col: 1, row: 0 },
+    { id: 'today_meal',        col: 1, row: 1 },
+    { id: 'primary_dday',      col: 2, row: 0 },
+    { id: 'hourly_weather',    col: 2, row: 2 },
+    { id: 'upcoming_schedule', col: 2, row: 4 }
+  ],
+  classroom: [
+    { id: 'live_period',       col: 0, row: 0 },
+    { id: 'today_timetable',   col: 0, row: 1 },
+    { id: 'class_notice',      col: 1, row: 0 },
+    { id: 'class_gallery',     col: 1, row: 3 },
+    { id: 'primary_dday',      col: 2, row: 0 },
+    { id: 'class_duty',        col: 2, row: 2 },
+    { id: 'study_timer',       col: 2, row: 4 }
+  ],
+  study: [
+    { id: 'live_period',       col: 0, row: 0 },
+    { id: 'today_timetable',   col: 0, row: 1 },
+    { id: 'live_clock',        col: 1, row: 0 },
+    { id: 'today_meal',        col: 1, row: 1 },
+    { id: 'primary_dday',      col: 2, row: 0 },
+    { id: 'tasks_todo',        col: 2, row: 2 },
+    { id: 'daily_word_quote',  col: 2, row: 4 }
+  ]
 };
 
-let currentWidgetSlots = null;
-let selectedEditorSlotId = 'L1';
-let recentSwappedSlots = [];
+let currentWidgetBlocks = null;
+let recentSnappedWidgetId = null;
 
 function escapeWidgetHtml(str) {
   return String(str || '')
@@ -4549,155 +4376,182 @@ function escapeWidgetHtml(str) {
 
 function cloneLayoutPreset(presetName = 'default') {
   const src = WIDGET_LAYOUT_PRESETS[presetName] || WIDGET_LAYOUT_PRESETS.default;
-  return { ...src };
+  return src.map(item => ({ ...item }));
 }
 
-function normalizeWidgetSlots(raw) {
-  if (!raw || typeof raw !== 'object') return cloneLayoutPreset('default');
-  const validIds = new Set(DASHBOARD_WIDGET_CATALOG.map(w => w.id));
-  const seen = new Set();
-  const normalized = {};
-
-  // 구버전(left/center/right 배열) 데이터 마이그레이션 지원
-  if (Array.isArray(raw.left) || Array.isArray(raw.center) || Array.isArray(raw.right)) {
-    const l = raw.left || [];
-    const c = raw.center || [];
-    const r = raw.right || [];
-    const mapped = {
-      L1: l[0] || null,
-      L2: l[1] || null,
-      C1: c[0] || null,
-      C2: c[1] || null,
-      R1: r[0] || null,
-      R2: r[1] || null,
-      R3: r[2] || null
-    };
-    return normalizeWidgetSlots(mapped);
-  }
-
-  let activeCount = 0;
-  WIDGET_SLOT_DEFS.forEach(({ slotId }) => {
-    const wid = raw[slotId];
-    if (wid && validIds.has(wid) && !seen.has(wid)) {
-      normalized[slotId] = wid;
-      seen.add(wid);
-      activeCount++;
-    } else {
-      normalized[slotId] = null;
+function buildOccupancyGrid(blocks, ignoreWidgetId = null) {
+  const grid = Array.from({ length: BOARD_GRID_ROWS }, () => Array(BOARD_GRID_COLS).fill(null));
+  (blocks || []).forEach(b => {
+    if (!b || b.id === ignoreWidgetId) return;
+    const meta = WIDGET_META_MAP[b.id];
+    if (!meta) return;
+    for (let r = b.row; r < b.row + meta.h; r++) {
+      for (let c = b.col; c < b.col + meta.w; c++) {
+        if (r >= 0 && r < BOARD_GRID_ROWS && c >= 0 && c < BOARD_GRID_COLS) {
+          grid[r][c] = b.id;
+        }
+      }
     }
   });
-
-  return activeCount > 0 ? normalized : cloneLayoutPreset('default');
+  return grid;
 }
 
-function loadWidgetLayoutFromStorage() {
-  try {
-    const saved = localStorage.getItem(WIDGET_LAYOUT_STORAGE_KEY);
-    if (saved) {
-      currentWidgetSlots = normalizeWidgetSlots(JSON.parse(saved));
-      return;
+function canPlaceBlock(widgetId, col, row, blocks = currentWidgetBlocks, ignoreWidgetId = null) {
+  const meta = WIDGET_META_MAP[widgetId];
+  if (!meta) return false;
+  if (col < 0 || row < 0 || col + meta.w > BOARD_GRID_COLS || row + meta.h > BOARD_GRID_ROWS) return false;
+  const grid = buildOccupancyGrid(blocks, ignoreWidgetId);
+  for (let r = row; r < row + meta.h; r++) {
+    for (let c = col; c < col + meta.w; c++) {
+      if (grid[r][c] !== null) return false;
     }
-  } catch (e) {}
-  currentWidgetSlots = cloneLayoutPreset('default');
+  }
+  return true;
 }
 
-function saveWidgetLayoutToStorage() {
-  try {
-    localStorage.setItem(WIDGET_LAYOUT_STORAGE_KEY, JSON.stringify(currentWidgetSlots));
-  } catch (e) {}
-}
-
-function findSlotOfWidget(widgetId) {
-  if (!currentWidgetSlots) return null;
-  for (const def of WIDGET_SLOT_DEFS) {
-    if (currentWidgetSlots[def.slotId] === widgetId) return def;
+function findFirstFittingPosition(widgetId, blocks = currentWidgetBlocks, ignoreWidgetId = null) {
+  const meta = WIDGET_META_MAP[widgetId];
+  if (!meta) return null;
+  for (let c = 0; c <= BOARD_GRID_COLS - meta.w; c++) {
+    for (let r = 0; r <= BOARD_GRID_ROWS - meta.h; r++) {
+      if (canPlaceBlock(widgetId, c, r, blocks, ignoreWidgetId)) {
+        return { col: c, row: r };
+      }
+    }
   }
   return null;
 }
 
-function getActiveWidgetCount() {
-  if (!currentWidgetSlots) return 0;
-  return WIDGET_SLOT_DEFS.reduce((acc, d) => acc + (currentWidgetSlots[d.slotId] ? 1 : 0), 0);
+function normalizeWidgetBlocks(raw) {
+  if (!Array.isArray(raw)) return cloneLayoutPreset('default');
+  const seen = new Set();
+  const result = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const id = item.id;
+    const meta = WIDGET_META_MAP[id];
+    if (!meta || seen.has(id)) continue;
+    const col = parseInt(item.col, 10);
+    const row = parseInt(item.row, 10);
+    if (canPlaceBlock(id, col, row, result)) {
+      result.push({ id, col, row });
+      seen.add(id);
+    }
+  }
+  return result.length > 0 ? result : cloneLayoutPreset('default');
+}
+
+function loadWidgetLayoutFromStorage() {
+  try {
+    const saved = localStorage.getItem(WIDGET_BLOCK_LAYOUT_STORAGE_KEY);
+    if (saved) {
+      currentWidgetBlocks = normalizeWidgetBlocks(JSON.parse(saved));
+      return;
+    }
+  } catch (e) {}
+  currentWidgetBlocks = cloneLayoutPreset('default');
+}
+
+function saveWidgetLayoutToStorage() {
+  try {
+    localStorage.setItem(WIDGET_BLOCK_LAYOUT_STORAGE_KEY, JSON.stringify(currentWidgetBlocks || []));
+  } catch (e) {}
+}
+
+function getUsedBoardCells(blocks = currentWidgetBlocks) {
+  return (blocks || []).reduce((acc, b) => {
+    const meta = WIDGET_META_MAP[b.id];
+    return acc + (meta ? meta.w * meta.h : 0);
+  }, 0);
+}
+
+function placeWidgetBlock(widgetId, col, row) {
+  if (!currentWidgetBlocks) loadWidgetLayoutFromStorage();
+  if (!canPlaceBlock(widgetId, col, row, currentWidgetBlocks, widgetId)) {
+    showToast('해당 위치에 공간이 부족하거나 다른 블록과 겹칩니다.');
+    return false;
+  }
+  currentWidgetBlocks = currentWidgetBlocks.filter(b => b.id !== widgetId);
+  currentWidgetBlocks.push({ id: widgetId, col, row });
+  recentSnappedWidgetId = widgetId;
+  saveWidgetLayoutToStorage();
+  applyDashboardWidgetLayout();
+  renderWidgetEditorUI();
+  return true;
+}
+
+function autoPlaceWidgetBlock(widgetId) {
+  if (!currentWidgetBlocks) loadWidgetLayoutFromStorage();
+  const already = currentWidgetBlocks.find(b => b.id === widgetId);
+  if (already) {
+    showToast('이미 보드에 배치된 위젯입니다. 보드에서 드래그해 옮기거나 × 버튼으로 뺄 수 있습니다.');
+    return false;
+  }
+  const meta = WIDGET_META_MAP[widgetId];
+  const pos = findFirstFittingPosition(widgetId, currentWidgetBlocks);
+  if (!pos) {
+    showToast(`${meta ? `${meta.w}×${meta.h}` : ''} 블록이 들어갈 빈 공간이 부족합니다. 보드에서 기존 블록을 먼저 빼주세요!`);
+    return false;
+  }
+  placeWidgetBlock(widgetId, pos.col, pos.row);
+  showToast(`'${meta ? meta.name : widgetId}' 블록을 전광판에 끼워 넣었습니다!`);
+  return true;
+}
+
+function removeWidgetBlock(widgetId) {
+  if (!currentWidgetBlocks) loadWidgetLayoutFromStorage();
+  if (!currentWidgetBlocks.some(b => b.id === widgetId)) return;
+  if (currentWidgetBlocks.length <= 1) {
+    showToast('최소 1개 이상의 위젯은 전광판에 배치되어야 합니다.');
+    return;
+  }
+  const meta = WIDGET_META_MAP[widgetId];
+  currentWidgetBlocks = currentWidgetBlocks.filter(b => b.id !== widgetId);
+  recentSnappedWidgetId = null;
+  saveWidgetLayoutToStorage();
+  applyDashboardWidgetLayout();
+  renderWidgetEditorUI();
+  showToast(`'${meta ? meta.name : widgetId}' 블록을 보드에서 뺐습니다.`);
 }
 
 const SLOT_SIZE_CLASSES = ['slot-size-bar', 'slot-size-fill', 'slot-size-major', 'slot-size-minor', 'slot-size-r-top', 'slot-size-r-mid', 'slot-size-r-bot', 'widget-compact-slot'];
 
 function applyDashboardWidgetLayout() {
-  if (!currentWidgetSlots) loadWidgetLayoutFromStorage();
+  if (!currentWidgetBlocks) loadWidgetLayoutFromStorage();
   const boardEl = document.getElementById('home-board');
-  const colEls = {
-    left: document.getElementById('home-col-left'),
-    center: document.getElementById('home-col-center'),
-    right: document.getElementById('home-col-right')
-  };
+  const colEls = ['home-col-left', 'home-col-center', 'home-col-right'].map(id => document.getElementById(id));
   const parkingEl = document.getElementById('home-widget-parking');
-  if (!boardEl || !colEls.left || !colEls.center || !colEls.right || !parkingEl) return;
+  if (!boardEl || !parkingEl) return;
+
+  boardEl.classList.add('block-grid-board');
+  boardEl.classList.remove('active-cols-1', 'active-cols-2', 'active-cols-3');
+
+  // 구 3열 wrapper 숨김 (고정 3×6 CSS Grid 직접 배치)
+  colEls.forEach(c => { if (c) c.classList.add('hidden'); });
 
   const widgetNodeMap = {};
   document.querySelectorAll('.dashboard-widget-card[data-widget-id]').forEach(el => {
+    if (el.closest('#widget-preview-stage')) return;
     el.classList.remove(...SLOT_SIZE_CLASSES);
+    el.style.gridColumn = '';
+    el.style.gridRow = '';
+    delete el.dataset.blockH;
     widgetNodeMap[el.dataset.widgetId] = el;
   });
 
   const activeSet = new Set();
-  const colGroups = {
-    left: ['L1', 'L2'].map(s => currentWidgetSlots[s]).filter(Boolean),
-    center: ['C1', 'C2'].map(s => currentWidgetSlots[s]).filter(Boolean),
-    right: ['R1', 'R2', 'R3'].map(s => currentWidgetSlots[s]).filter(Boolean)
-  };
+  const sortedBlocks = [...currentWidgetBlocks].sort((a, b) => (a.col * 10 + a.row) - (b.col * 10 + b.row));
 
-  let nonEmptyCols = 0;
-
-  for (const col of ['left', 'center', 'right']) {
-    const colEl = colEls[col];
-    const ids = colGroups[col];
-    const isEmpty = ids.length === 0;
-    colEl.classList.toggle('hidden', isEmpty);
-    if (!isEmpty) nonEmptyCols++;
-
-    ids.forEach((id, idx) => {
-      const node = widgetNodeMap[id];
-      if (!node) return;
-      colEl.appendChild(node);
-      activeSet.add(id);
-
-      // 공간이 남으면 자동 확대 / 2~3개 조합일 때 한 화면에 안정적으로 꽉 차게 비율 배분
-      let sizeCls = 'slot-size-fill';
-      if (ids.length === 1) {
-        sizeCls = 'slot-size-fill';
-      } else if (ids.length === 2) {
-        const otherId = ids[idx === 0 ? 1 : 0];
-        if (COMPACT_BAR_WIDGET_IDS.has(id) && !COMPACT_BAR_WIDGET_IDS.has(otherId)) {
-          sizeCls = 'slot-size-bar';
-        } else if (COMPACT_BAR_WIDGET_IDS.has(otherId) && !COMPACT_BAR_WIDGET_IDS.has(id)) {
-          sizeCls = 'slot-size-fill';
-        } else if (MAJOR_BOARD_WIDGET_IDS.has(id) && !MAJOR_BOARD_WIDGET_IDS.has(otherId)) {
-          sizeCls = 'slot-size-major';
-        } else if (MAJOR_BOARD_WIDGET_IDS.has(otherId) && !MAJOR_BOARD_WIDGET_IDS.has(id)) {
-          sizeCls = 'slot-size-minor';
-        } else {
-          sizeCls = 'slot-size-fill';
-        }
-      } else {
-        // 3개 (우측 열 3칸): 상단/중단/하단 균형 배분
-        if (COMPACT_BAR_WIDGET_IDS.has(id)) {
-          sizeCls = 'slot-size-bar';
-        } else if (idx === 0) {
-          sizeCls = 'slot-size-r-top';
-        } else if (idx === 1) {
-          sizeCls = 'slot-size-r-mid';
-        } else {
-          sizeCls = 'slot-size-r-bot';
-        }
-      }
-      node.classList.add(sizeCls);
-
-      // 대형 위젯(오늘의 급식·오늘 시간표)이 작은 칸(우측 3단/상단 바 등)에 배치되면 자동으로 간소화 UI 활성화
-      if (MAJOR_BOARD_WIDGET_IDS.has(id) && sizeCls !== 'slot-size-fill' && sizeCls !== 'slot-size-major') {
-        node.classList.add('widget-compact-slot');
-      }
-    });
-  }
+  sortedBlocks.forEach(item => {
+    const meta = WIDGET_META_MAP[item.id];
+    const node = widgetNodeMap[item.id];
+    if (!meta || !node) return;
+    node.style.gridColumn = `${item.col + 1} / span ${meta.w}`;
+    node.style.gridRow = `${item.row + 1} / span ${meta.h}`;
+    node.dataset.blockH = String(meta.h);
+    boardEl.appendChild(node);
+    activeSet.add(item.id);
+  });
 
   Object.entries(widgetNodeMap).forEach(([id, node]) => {
     if (!activeSet.has(id)) {
@@ -4705,16 +4559,12 @@ function applyDashboardWidgetLayout() {
     }
   });
 
-  boardEl.classList.remove('active-cols-1', 'active-cols-2', 'active-cols-3');
-  boardEl.classList.add(`active-cols-${Math.max(1, nonEmptyCols)}`);
-
   const countBadge = document.getElementById('settings-active-widget-count');
   if (countBadge) countBadge.textContent = String(activeSet.size);
 
   if (activeSet.has('tasks_todo')) renderTasksTodoWidget();
   if (activeSet.has('class_notice')) renderClassNoticeWidget();
-  if (activeSet.has('tomorrow_meal')) renderNextMealWidget();
-  if (activeSet.has('air_quality')) renderAirQualityWidget();
+  if (activeSet.has('hourly_weather')) renderAirQualityWidget();
   if (activeSet.has('class_duty')) renderClassDutyWidget();
   if (activeSet.has('daily_word_quote')) renderDailyWordQuoteWidget();
   if (activeSet.has('custom_links')) renderCustomLinksWidget();
@@ -4739,7 +4589,8 @@ function switchSettingsModalTab(tabName) {
 
   if (modalCard) {
     modalCard.classList.toggle('max-w-md', !isWidgets);
-    modalCard.classList.toggle('max-w-4xl', isWidgets);
+    modalCard.classList.toggle('max-w-5xl', isWidgets);
+    modalCard.classList.toggle('is-widgets-wide', isWidgets);
   }
   if (panelClass) panelClass.classList.toggle('hidden', isWidgets);
   if (panelWidgets) panelWidgets.classList.toggle('hidden', !isWidgets);
@@ -4765,198 +4616,111 @@ function switchSettingsModalTab(tabName) {
   }
 }
 
-function assignWidgetToSelectedSlot(widgetId) {
-  if (!currentWidgetSlots) loadWidgetLayoutFromStorage();
-  const targetSlot = selectedEditorSlotId || 'L1';
-  const existingDef = findSlotOfWidget(widgetId);
-  const currentInTarget = currentWidgetSlots[targetSlot];
-
-  if (existingDef && existingDef.slotId === targetSlot) return;
-
-  if (existingDef) {
-    // 이미 전광판에 있는 위젯이면 서로 자리 교체 (Swap)
-    currentWidgetSlots[existingDef.slotId] = currentInTarget || null;
-    currentWidgetSlots[targetSlot] = widgetId;
-    recentSwappedSlots = [targetSlot, existingDef.slotId];
-    const wMeta = DASHBOARD_WIDGET_CATALOG.find(w => w.id === widgetId);
-    const tDef = WIDGET_SLOT_DEFS.find(d => d.slotId === targetSlot);
-    showToast(`↔ '${wMeta ? wMeta.name : widgetId}' 위치를 [${tDef ? tDef.label : targetSlot}] 칸과 서로 교체했습니다.`);
-  } else {
-    currentWidgetSlots[targetSlot] = widgetId;
-    recentSwappedSlots = [targetSlot];
+function renderMiniShapeHtml(w, h, tone) {
+  const toneColorMap = {
+    blue: '#3b82f6',
+    indigo: '#6366f1',
+    emerald: '#10b981',
+    amber: '#f59e0b',
+    rose: '#f43f5e',
+    violet: '#8b5cf6',
+    sky: '#0ea5e9'
+  };
+  const color = toneColorMap[tone] || '#3b82f6';
+  let cells = '';
+  for (let i = 0; i < w * h; i++) {
+    cells += `<span class="bb-mini-shape-cell" style="background:${color};"></span>`;
   }
-
-  saveWidgetLayoutToStorage();
-  applyDashboardWidgetLayout();
-  renderWidgetEditorUI();
-}
-
-function swapTwoEditorSlots(slotA, slotB) {
-  if (!currentWidgetSlots || slotA === slotB) return;
-  const tmp = currentWidgetSlots[slotA];
-  currentWidgetSlots[slotA] = currentWidgetSlots[slotB];
-  currentWidgetSlots[slotB] = tmp;
-  recentSwappedSlots = [slotA, slotB];
-  selectedEditorSlotId = slotB;
-  saveWidgetLayoutToStorage();
-  applyDashboardWidgetLayout();
-  renderWidgetEditorUI();
-  const defA = WIDGET_SLOT_DEFS.find(d => d.slotId === slotA);
-  const defB = WIDGET_SLOT_DEFS.find(d => d.slotId === slotB);
-  showToast(`↔ [${defA?.label}] ↔ [${defB?.label}] 자리를 교체했습니다.`);
-}
-
-function clearSelectedEditorSlot() {
-  if (!currentWidgetSlots) loadWidgetLayoutFromStorage();
-  const targetSlot = selectedEditorSlotId || 'L1';
-  if (!currentWidgetSlots[targetSlot]) return;
-  if (getActiveWidgetCount() <= 1) {
-    showToast('최소 1개 이상의 위젯은 전광판에 표시되어야 합니다.');
-    return;
-  }
-  currentWidgetSlots[targetSlot] = null;
-  recentSwappedSlots = [targetSlot];
-  saveWidgetLayoutToStorage();
-  applyDashboardWidgetLayout();
-  renderWidgetEditorUI();
-  showToast('선택한 칸을 비웠습니다. 남은 위젯이 빈 공간을 자동으로 채웁니다.');
+  return `<span class="bb-mini-shape shrink-0" style="grid-template-columns:repeat(${w}, 7px);grid-template-rows:repeat(${h}, 7px);">${cells}</span>`;
 }
 
 function renderWidgetEditorUI() {
-  if (!currentWidgetSlots) loadWidgetLayoutFromStorage();
-  const metaMap = Object.fromEntries(DASHBOARD_WIDGET_CATALOG.map(w => [w.id, w]));
-  const selectedDef = WIDGET_SLOT_DEFS.find(d => d.slotId === selectedEditorSlotId) || WIDGET_SLOT_DEFS[0];
+  if (!currentWidgetBlocks) loadWidgetLayoutFromStorage();
 
-  const hintEl = document.getElementById('widget-swap-status-hint');
-  const targetTitleEl = document.getElementById('widget-picker-target-title');
-  const emptyBtn = document.getElementById('btn-empty-selected-slot');
-  const curSelectedWid = currentWidgetSlots[selectedDef.slotId];
-  const curSelectedMeta = curSelectedWid ? metaMap[curSelectedWid] : null;
-
-  if (hintEl) {
-    hintEl.textContent = `선택 중: [${selectedDef.label}] ${curSelectedMeta ? `(${curSelectedMeta.name})` : '(비어 있음)'}`;
-  }
-  if (targetTitleEl) {
-    targetTitleEl.textContent = `[${selectedDef.label}] 칸에 넣을 위젯 선택`;
-  }
-  if (emptyBtn) {
-    emptyBtn.disabled = !curSelectedWid;
-    emptyBtn.classList.toggle('opacity-40', !curSelectedWid);
+  const capacityBadge = document.getElementById('widget-board-capacity-badge');
+  const usedCells = getUsedBoardCells(currentWidgetBlocks);
+  if (capacityBadge) {
+    capacityBadge.textContent = `${usedCells} / ${BOARD_TOTAL_CELLS}칸 사용`;
   }
 
-  // 1) 간소화된 학급 전광판 3열 · 7칸 미니 미리보기 렌더링
-  const miniBoard = document.getElementById('widget-mini-board');
-  if (miniBoard) {
-    const renderSlotBox = (slotId, heightCls) => {
-      const def = WIDGET_SLOT_DEFS.find(d => d.slotId === slotId);
-      const wid = currentWidgetSlots[slotId];
-      const w = wid ? metaMap[wid] : null;
-      const isSelected = slotId === selectedEditorSlotId;
-      const isFlashed = recentSwappedSlots.includes(slotId);
+  // 1) 좌측 3×6 블록 블라스트 보드 렌더링
+  const boardEl = document.getElementById('widget-block-board');
+  if (boardEl) {
+    let cellsHtml = '';
+    for (let r = 0; r < BOARD_GRID_ROWS; r++) {
+      for (let c = 0; c < BOARD_GRID_COLS; c++) {
+        cellsHtml += `<div class="bb-grid-cell" data-cell-col="${c}" data-cell-row="${r}" style="grid-column:${c + 1};grid-row:${r + 1};"></div>`;
+      }
+    }
 
+    const blocksHtml = currentWidgetBlocks.map(b => {
+      const meta = WIDGET_META_MAP[b.id];
+      if (!meta) return '';
+      const isPop = recentSnappedWidgetId === b.id;
+      const compactRow = meta.h === 1;
       return `
-        <div data-mini-slot="${slotId}" class="mini-slot-card ${heightCls} rounded-xl p-2.5 border-2 cursor-pointer flex flex-col justify-between gap-1.5 relative ${
-          isSelected
-            ? 'is-selected'
-            : w
-              ? 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-brand-400'
-              : 'bg-slate-50/70 dark:bg-slate-800/40 border-dashed border-slate-300 dark:border-slate-600 hover:border-brand-400'
-        } ${isFlashed ? 'swap-flash' : ''}">
-          <div class="flex items-center justify-between gap-1">
-            <span class="text-[10px] font-extrabold ${isSelected ? 'text-brand-700 dark:text-brand-300' : 'text-slate-400 dark:text-slate-500'}">${def.label}</span>
-            ${isSelected
-              ? '<span class="text-[9px] font-black px-1.5 py-0.2 rounded-full bg-brand-600 text-white">선택됨</span>'
-              : `<button type="button" data-quick-swap="${slotId}" class="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md bg-brand-50 hover:bg-brand-600 text-brand-700 hover:text-white dark:bg-brand-900/50 dark:text-brand-300 dark:hover:bg-brand-600 dark:hover:text-white transition cursor-pointer" title="[${selectedDef.label}] 칸과 위치 바로 교체">↔ 교체</button>`
-            }
-          </div>
-          ${w ? `
-            <div class="flex items-center gap-2 min-w-0 my-auto">
-              <div class="w-7 h-7 rounded-lg ${isSelected ? 'bg-brand-600 text-white' : 'bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400'} flex items-center justify-center shrink-0">
-                <i data-lucide="${w.icon}" class="w-3.5 h-3.5"></i>
-              </div>
-              <div class="min-w-0 flex-1">
-                <div class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeWidgetHtml(w.name)}</div>
-              </div>
+        <div class="bb-placed-block bb-tone-${meta.tone} ${isPop ? 'bb-snap-pop' : ''}"
+             data-placed-widget="${meta.id}"
+             style="grid-column:${b.col + 1} / span ${meta.w};grid-row:${b.row + 1} / span ${meta.h};">
+          <div class="flex items-center justify-between gap-1 min-w-0">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <i data-lucide="${meta.icon}" class="w-3.5 h-3.5 text-white/95 shrink-0"></i>
+              <span class="text-[11px] font-extrabold text-white truncate">${escapeWidgetHtml(meta.name)}</span>
             </div>
-          ` : `
-            <div class="my-auto text-center text-[11px] font-bold text-slate-400 dark:text-slate-500">
-              비어 있음 · 자동 확대
+            <button type="button" data-remove-block="${meta.id}" class="w-4 h-4 rounded-md bg-black/25 hover:bg-black/45 text-white flex items-center justify-center shrink-0 transition cursor-pointer" title="보드에서 빼기">
+              <i data-lucide="x" class="w-3 h-3"></i>
+            </button>
+          </div>
+          ${compactRow ? '' : `
+            <div class="flex items-center justify-between gap-1 mt-auto pt-1">
+              <span class="text-[10px] font-black px-1.5 py-0.2 rounded bg-black/20 text-white/90">${meta.w}×${meta.h}</span>
+              <span class="text-[9px] font-bold text-white/75 truncate">${escapeWidgetHtml(meta.catLabel)}</span>
             </div>
           `}
         </div>
       `;
-    };
+    }).join('');
 
-    miniBoard.innerHTML = `
-      <div class="flex flex-col gap-2">
-        ${renderSlotBox('L1', 'min-h-[62px]')}
-        ${renderSlotBox('L2', 'min-h-[126px] flex-1')}
-      </div>
-      <div class="flex flex-col gap-2">
-        ${renderSlotBox('C1', 'min-h-[62px]')}
-        ${renderSlotBox('C2', 'min-h-[126px] flex-1')}
-      </div>
-      <div class="flex flex-col gap-2">
-        ${renderSlotBox('R1', 'min-h-[60px] flex-1')}
-        ${renderSlotBox('R2', 'min-h-[60px] flex-1')}
-        ${renderSlotBox('R3', 'min-h-[60px] flex-1')}
-      </div>
-    `;
+    boardEl.innerHTML = cellsHtml + blocksHtml;
   }
 
-  // 2) 단순 1-클릭 위젯 선택 그리드 렌더링
-  const pickerGrid = document.getElementById('widget-simple-picker-grid');
-  if (pickerGrid) {
-    pickerGrid.innerHTML = DASHBOARD_WIDGET_CATALOG.map(w => {
-      const placedDef = findSlotOfWidget(w.id);
-      const isInSelected = placedDef && placedDef.slotId === selectedEditorSlotId;
-      const isElsewhere = placedDef && placedDef.slotId !== selectedEditorSlotId;
-
+  // 2) 우측 위젯 블록 보관함 렌더링
+  const trayEl = document.getElementById('widget-block-tray');
+  if (trayEl) {
+    const placedSet = new Set(currentWidgetBlocks.map(b => b.id));
+    trayEl.innerHTML = DASHBOARD_WIDGET_CATALOG.map(w => {
+      const isPlaced = placedSet.has(w.id);
       return `
-        <button type="button" data-pick-widget="${w.id}" class="text-left rounded-xl p-2.5 border transition cursor-pointer flex flex-col justify-between gap-1 ${
-          isInSelected
-            ? 'bg-brand-600 text-white border-brand-600 shadow-xs ring-2 ring-brand-400/50'
-            : isElsewhere
-              ? 'bg-emerald-50 dark:bg-emerald-950/55 border-emerald-400 dark:border-emerald-500/80 hover:border-emerald-500 dark:hover:border-emerald-400 shadow-2xs'
-              : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-brand-500 hover:bg-brand-50/30 dark:hover:bg-slate-700/60'
+        <div data-tray-widget="${w.id}" class="bb-tray-item rounded-xl p-2 border flex flex-col justify-between gap-1.5 ${
+          isPlaced
+            ? 'bg-emerald-50/85 dark:bg-emerald-950/45 border-emerald-400/90 dark:border-emerald-600/80'
+            : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-brand-400 dark:hover:border-brand-500 shadow-2xs'
         }">
-          <div class="flex items-center justify-between gap-1.5 w-full">
+          <div class="flex items-start justify-between gap-1.5">
             <div class="flex items-center gap-1.5 min-w-0">
-              <i data-lucide="${w.icon}" class="w-3.5 h-3.5 shrink-0 ${
-                isInSelected
-                  ? 'text-white'
-                  : isElsewhere
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-slate-400 dark:text-slate-400'
-              }"></i>
-              <span class="text-xs font-extrabold truncate ${
-                isInSelected
-                  ? 'text-white'
-                  : isElsewhere
-                    ? 'text-emerald-950 dark:text-emerald-100'
-                    : 'text-slate-900 dark:text-white'
-              }">${escapeWidgetHtml(w.name)}</span>
+              ${renderMiniShapeHtml(w.w, w.h, w.tone)}
+              <div class="min-w-0">
+                <div class="text-[11px] font-extrabold text-slate-900 dark:text-white truncate leading-tight">${escapeWidgetHtml(w.name)}</div>
+                <div class="flex items-center gap-1 mt-0.5">
+                  <span class="text-[9px] font-black px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">${w.w}×${w.h}</span>
+                  ${isPlaced ? '<span class="text-[9px] font-black px-1.5 py-0.2 rounded bg-emerald-600 text-white">배치됨</span>' : ''}
+                </div>
+              </div>
             </div>
-            ${isInSelected
-              ? '<span class="text-[9px] font-black px-1.5 py-0.2 rounded-full bg-white/25 text-white shrink-0">현재 칸</span>'
-              : isElsewhere
-                ? `<span class="text-[9px] font-black px-1.5 py-0.2 rounded-full bg-emerald-600 text-white shrink-0">표시중 · ${placedDef.label}</span>`
-                : ''
-            }
           </div>
-          <p class="text-[10px] leading-snug line-clamp-2 ${
-            isInSelected
-              ? 'text-brand-100'
-              : isElsewhere
-                ? 'text-emerald-800/80 dark:text-emerald-200/80'
-                : 'text-slate-500 dark:text-slate-400'
-          }">${escapeWidgetHtml(w.desc)}</p>
-        </button>
+          <div class="flex items-center justify-between gap-1 pt-0.5">
+            <span class="text-[9px] font-semibold text-slate-400 truncate">${isPlaced ? '드래그 이동' : '끌어서 배치'}</span>
+            <button type="button" data-preview-widget="${w.id}" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-extrabold transition cursor-pointer bg-slate-100 hover:bg-brand-50 dark:bg-slate-700/80 dark:hover:bg-brand-900/50 text-slate-600 dark:text-slate-300 hover:text-brand-600 dark:hover:text-brand-300 shrink-0" title="고정 크기 미리보기">
+              <i data-lucide="eye" class="w-3 h-3"></i>
+              <span>미리보기</span>
+            </button>
+          </div>
+        </div>
       `;
     }).join('');
   }
 
-  recentSwappedSlots = [];
+  recentSnappedWidgetId = null;
   if (window.lucide) {
     lucide.createIcons();
   }
@@ -5198,15 +4962,11 @@ async function renderNextMealWidget() {
 let airQualityCache = { ts: 0, data: null };
 
 async function renderAirQualityWidget(force = false) {
-  const pm10El = document.getElementById('widget-aq-pm10');
-  const pm10GradeEl = document.getElementById('widget-aq-pm10-grade');
-  const pm25El = document.getElementById('widget-aq-pm25');
-  const pm25GradeEl = document.getElementById('widget-aq-pm25-grade');
-  const uvEl = document.getElementById('widget-aq-uv');
-  const uvGradeEl = document.getElementById('widget-aq-uv-grade');
-  const badgeEl = document.getElementById('widget-aq-summary-badge');
-  const tipEl = document.getElementById('widget-aq-tip');
-  if (!pm10El) return;
+  const pm10El = document.getElementById('weather-aq-pm10');
+  const pm25El = document.getElementById('weather-aq-pm25');
+  const uvEl = document.getElementById('weather-aq-uv');
+  const badgeEl = document.getElementById('weather-aq-badge');
+  if (!pm10El && !badgeEl) return;
 
   const nowTs = Date.now();
   if (!force && airQualityCache.data && (nowTs - airQualityCache.ts < 15 * 60 * 1000)) {
@@ -5232,46 +4992,25 @@ async function renderAirQualityWidget(force = false) {
   }
 
   function applyAirQualityUI(d) {
-    const gradePm10 = d.pm10 <= 30 ? ['좋음', 'text-emerald-600 dark:text-emerald-400', 1]
-      : d.pm10 <= 80 ? ['보통', 'text-brand-600 dark:text-brand-400', 2]
-      : d.pm10 <= 150 ? ['나쁨', 'text-amber-600 dark:text-amber-400', 3]
-      : ['매우나쁨', 'text-rose-600 dark:text-rose-400', 4];
+    const g10 = d.pm10 <= 30 ? ['좋음', 1] : d.pm10 <= 80 ? ['보통', 2] : d.pm10 <= 150 ? ['나쁨', 3] : ['매우나쁨', 4];
+    const g25 = d.pm25 <= 15 ? ['좋음', 1] : d.pm25 <= 35 ? ['보통', 2] : d.pm25 <= 75 ? ['나쁨', 3] : ['매우나쁨', 4];
 
-    const gradePm25 = d.pm25 <= 15 ? ['좋음', 'text-emerald-600 dark:text-emerald-400', 1]
-      : d.pm25 <= 35 ? ['보통', 'text-brand-600 dark:text-brand-400', 2]
-      : d.pm25 <= 75 ? ['나쁨', 'text-amber-600 dark:text-amber-400', 3]
-      : ['매우나쁨', 'text-rose-600 dark:text-rose-400', 4];
+    if (pm10El) pm10El.textContent = `${d.pm10}㎍(${g10[0]})`;
+    if (pm25El) pm25El.textContent = `${d.pm25}㎍(${g25[0]})`;
+    if (uvEl) uvEl.textContent = String(d.uv);
 
-    const gradeUv = d.uv < 3 ? ['낮음', 'text-emerald-600 dark:text-emerald-400']
-      : d.uv < 6 ? ['보통', 'text-brand-600 dark:text-brand-400']
-      : d.uv < 8 ? ['높음', 'text-amber-600 dark:text-amber-400']
-      : ['매우높음', 'text-rose-600 dark:text-rose-400'];
-
-    pm10El.textContent = `${d.pm10}㎍`;
-    pm10GradeEl.textContent = gradePm10[0];
-    pm10GradeEl.className = `text-[10px] font-extrabold ${gradePm10[1]}`;
-
-    pm25El.textContent = `${d.pm25}㎍`;
-    pm25GradeEl.textContent = gradePm25[0];
-    pm25GradeEl.className = `text-[10px] font-extrabold ${gradePm25[1]}`;
-
-    uvEl.textContent = String(d.uv);
-    uvGradeEl.textContent = gradeUv[0];
-    uvGradeEl.className = `text-[10px] font-extrabold ${gradeUv[1]}`;
-
-    const worst = Math.max(gradePm10[2], gradePm25[2]);
-    if (worst <= 1) {
-      badgeEl.textContent = '야외 체육 최적';
-      badgeEl.className = 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0';
-      tipEl.textContent = '🏃 공기가 매우 깨끗합니다! 운동장 체육 및 환기에 아주 좋습니다.';
-    } else if (worst === 2) {
-      badgeEl.textContent = '야외 활동 양호';
-      badgeEl.className = 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 shrink-0';
-      tipEl.textContent = '⚽ 대기질 보통 수준으로 운동장 체육 및 야외 활동이 가능합니다.';
-    } else {
-      badgeEl.textContent = '미세먼지 주의';
-      badgeEl.className = 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 shrink-0';
-      tipEl.textContent = '😷 미세먼지 농도가 높습니다. 창문 환기를 줄이고 실내 활동을 권장합니다.';
+    if (badgeEl) {
+      const worst = Math.max(g10[1], g25[1]);
+      if (worst <= 1) {
+        badgeEl.textContent = '🏃 야외 체육 최적';
+        badgeEl.className = 'px-2 py-0.5 rounded-full bg-emerald-400/25 text-emerald-100 border border-emerald-300/35 text-[10px] font-extrabold shrink-0 whitespace-nowrap';
+      } else if (worst === 2) {
+        badgeEl.textContent = '⚽ 야외 활동 양호';
+        badgeEl.className = 'px-2 py-0.5 rounded-full bg-white/20 text-white text-[10px] font-extrabold shrink-0 whitespace-nowrap';
+      } else {
+        badgeEl.textContent = '😷 미세먼지 주의';
+        badgeEl.className = 'px-2 py-0.5 rounded-full bg-rose-500/40 text-rose-100 border border-rose-300/40 text-[10px] font-extrabold shrink-0 whitespace-nowrap';
+      }
     }
   }
 }
@@ -5394,28 +5133,123 @@ const CSAT_DAILY_WORDS = [
   { w: 'contemplate', pos: '동', m: '심사숙고하다, 응시하다' }
 ];
 
+// 부산광역시의회 "힘이나는 명언 100가지" + 이태진 선생님 명언
 const DAILY_STUDY_QUOTES = [
-  '오늘 걷지 않으면 내일은 뛰어야 한다. 지금 이 교시에 집중하자!',
-  '작은 습관의 반복이 결국 가장 큰 실력의 차이를 만듭니다.',
-  '어제보다 단 한 문제만 더 정확하게 이해하는 하루가 되길!',
-  '포기하고 싶은 순간이 가장 실력이 오르고 있는 순간입니다.',
-  '꿈을 향해 진취(進取)하는 금호인, 오늘의 노력이 내일의 자부심입니다.',
-  '완벽한 계획보다 지금 당장 펼친 교과서 한 페이지가 더 강합니다.',
-  '흔들리지 않고 피는 꽃이 어디 있으랴 — 오늘도 끝까지 화이팅!'
+  '거시적 관점으로 세상을 바라보라. - 이태진 선생님',
+  '삶이 있는 한 희망은 있다. - 키케로',
+  '산다는 것, 그것은 치열한 전투이다. - 로망 롤랑',
+  '하루에 3시간을 걸으면 7년 후에 지구를 한 바퀴 돌 수 있다. - 사무엘 존슨',
+  '언제나 현재에 집중할 수 있다면 행복할 것이다. - 파울로 코엘료',
+  '진정으로 웃으려면 고통을 참아야 하며, 나아가 고통을 즐길 줄 알아야 한다. - 찰리 채플린',
+  '직업에서 행복을 찾아라. 아니면 행복이 무엇인지 절대 모를 것이다. - 엘버트 허버드',
+  '신은 용기 있는 자를 결코 버리지 않는다. - 켄러',
+  '행복의 문이 하나 닫히면 다른 문이 열린다. 그러나 우리는 종종 닫힌 문을 멍하니 바라보다가 우리를 향해 열린 문을 보지 못하게 된다. - 헬렌 켈러',
+  '피할 수 없으면 즐겨라. - 로버트 엘리엇',
+  '단순하게 살아라. 현대인은 쓸데없는 절차와 일 때문에 얼마나 복잡한 삶을 살아가는가? - 이드리스 샤흐',
+  '먼저 자신을 비웃어라. 다른 사람이 당신을 비웃기 전에. - 엘사 맥스웰',
+  '먼저 핀 꽃은 먼저 진다. 남보다 먼저 공을 세우려고 조급히 서둘 것이 아니다. - 채근담',
+  '행복한 삶을 살기 위해 필요한 것은 거의 없다. - 마르쿠스 아우렐리우스',
+  '절대 어제를 후회하지 마라. 인생은 오늘의 나 안에 있고 내일은 스스로 만드는 것이다. - L. 론 허바드',
+  '어리석은 자는 멀리서 행복을 찾고, 현명한 자는 자신의 발치에서 행복을 키워간다. - 제임스 오펜하임',
+  '너무 소심하고 까다롭게 자신의 행동을 고민하지 말라. 모든 인생은 실험이다. 더 많이 실험할수록 더 나아진다. - 랄프 왈도 에머슨',
+  '한 번의 실패와 영원한 실패를 혼동하지 마라. - F. 스콧 피츠제럴드',
+  '내일은 내일의 태양이 뜬다. - 마거릿 미첼',
+  '계단을 밟아야 계단 위에 올라설 수 있다. - 터키 속담',
+  '오랫동안 꿈을 그리는 사람은 마침내 그 꿈을 닮아 간다. - 앙드레 말로',
+  '좋은 성과를 얻으려면 한 걸음 한 걸음이 힘차고 충실하지 않으면 안 된다. - 단테',
+  '행복은 습관이다. 그것을 몸에 지니라. - 엘버트 허버드',
+  '성공의 비결은 단 한 가지, 잘할 수 있는 일에 광적으로 집중하는 것이다. - 톰 모나건',
+  '자신감 있는 표정을 지으면 자신감이 생긴다. - 찰스 다윈',
+  '평생 살 것처럼 꿈을 꾸어라. 그리고 내일 죽을 것처럼 오늘을 살아라. - 제임스 딘',
+  '네 믿음은 네 생각이 된다. 네 생각은 네 말이 된다. 네 말은 네 행동이 된다. 네 행동은 네 습관이 된다. 네 습관은 네 가치가 된다. 네 가치는 네 운명이 된다. - 마하트마 간디',
+  '일하는 시간과 노는 시간을 뚜렷이 구분하라. 시간의 중요성을 이해하고 매 순간을 즐겁게 보내고 유용하게 활용하라. - 루이자 메이 올컷',
+  '절대 포기하지 말라. 당신이 되고 싶은 무언가가 있다면 그에 대해 자부심을 가져라. 목표를 높이 세워라. - 마이크 맥라렌',
+  '1퍼센트의 가능성, 그것이 나의 길이다. - 나폴레옹',
+  '고통이 남기고 간 뒤를 보라! 고난이 지나면 반드시 기쁨이 스며든다. - 괴테',
+  '삶은 소유물이 아니라 순간순간의 있음이다. 그 한때를 최선을 다해 최대한으로 살 수 있어야 한다. - 법정스님',
+  '꿈을 계속 간직하고 있으면 반드시 실현할 때가 온다. - 괴테',
+  '화려한 일을 추구하지 말라. 중요한 것은 스스로의 재능이며, 자신의 행동에 쏟아 붓는 사랑의 정도이다. - 마더 테레사',
+  '마음만을 가지고 있어서는 안 된다. 반드시 실천하여야 한다. - 이소룡',
+  '기회는 기다리는 사람에게 잡히지 않는 법이다. 기회를 얻을 수 있는 실력을 갖추고 일에 더 열중하는 사람이 되어야 한다. - 안창호',
+  '늙고 젊은 것은 나이가 아니라 그 사람의 신념이 늙었느냐 젊었느냐에 있다. - 맥아더',
+  '만약 우리가 할 수 있는 일을 모두 한다면 우리들은 우리 자신에 깜짝 놀랄 것이다. - 에디슨',
+  '나는 누구인가 스스로 물으라. 해답은 그 물음 속에 있다. - 법정스님',
+  '행복은 결코 많고 큰 데만 있는 것이 아니다. 작은 것을 가지고도 고마워하고 만족할 줄 안다면 그는 행복한 사람이다. - 법정스님',
+  '물러나서 조용하게 구하면 배울 수 있는 스승은 많다. 사람은 가는 곳마다 보는 것마다 모두 스승이다. - 맹자',
+  '눈물과 더불어 빵을 먹어 보지 않은 자는 인생의 참다운 맛을 모른다. - 괴테',
+  '진짜 문제는 사람들의 마음이다. 그것은 절대로 물리학이나 윤리학의 문제가 아니다. - 아인슈타인',
+  '해야 할 것을 하라. 모든 것은 타인의 행복을 위해서, 동시에 특히 나의 행복을 위해서이다. - 톨스토이',
+  '사람이 여행을 하는 것은 도착하기 위해서가 아니라 여행하기 위해서이다. - 괴테',
+  '화가 날 때는 100까지 세라. 최악일 때는 욕설을 퍼부어라. - 마크 트웨인',
+  '재산을 잃은 사람은 많이 잃은 것이고, 친구를 잃은 사람은 더 많이 잃은 것이며, 용기를 잃은 사람은 모든 것을 잃은 것이다. - 세르반테스',
+  '돈이란 바닷물과도 같다. 그것은 마시면 마실수록 목이 말라진다. - 쇼펜하우어',
+  '이룰 수 없는 꿈을 꾸고 이길 수 없는 적과 싸우며, 견딜 수 없는 고통을 견디고, 잡을 수 없는 저 하늘의 별도 잡자. - 세르반테스',
+  '고개 숙이지 마십시오. 세상을 똑바로 정면으로 바라보십시오. - 헬렌 켈러',
+  '고난의 시기에 동요하지 않는 것, 이것은 진정 칭찬받을 만한 뛰어난 인물의 증거다. - 베토벤',
+  '사막이 아름다운 것은 어딘가에 샘이 숨겨져 있기 때문이다. - 생텍쥐페리',
+  '만족할 줄 아는 사람은 진정한 부자이고, 탐욕스러운 사람은 진실로 가난한 사람이다. - 솔론',
+  '성공해서 만족하는 것은 아니다. 만족하고 있었기 때문에 성공한 것이다. - 알랭',
+  '위에 비교하면 족하지 못하나, 아래에 비교하면 남음이 있다. - 명심보감',
+  '그대의 하루하루를 그대의 마지막 날이라고 생각하라. - 호라티우스',
+  '자신을 내보여라. 그러면 재능이 드러날 것이다. - 발타사르 그라시안',
+  '자신의 본성이 어떤 것이든 그에 충실하라. 자신이 가진 재능의 끈을 놓아 버리지 마라. - 시드니 스미스',
+  '당신이 할 수 있다고 믿든 할 수 없다고 믿든 믿는 대로 될 것이다. - 헨리 포드',
+  '당신이 인생의 주인공이라는 사실을 잊지 마라. 지금까지 만들어온 선택으로 인해 지금의 당신이 있는 것이다. - 바바라 홀',
+  '지금이야말로 일할 때다. 지금이야말로 나를 더 훌륭한 사람으로 만들 때다. 오늘 그것을 못하면 내일 할 수 있는가. - 토마스 아켐피스',
+  '모든 것들에는 나름의 경이로움이 있고, 내가 어떤 상태에 있더라도 나는 그 속에서 만족하는 법을 배운다. - 헬렌 켈러',
+  '작은 기회로부터 종종 위대한 업적이 시작된다. - 데모스테네스',
+  '인생이란 학교에는 불행이란 훌륭한 스승이 있다. 그 스승 때문에 우리는 더욱 단련되는 것이다. - 프리체',
+  '세상은 고통으로 가득하지만 그것을 극복하는 사람들로도 가득하다. - 헬렌 켈러',
+  '도저히 손댈 수가 없는 곤란에 부딪혔다면 과감하게 그 속으로 뛰어들라. 그리하면 불가능하다고 생각했던 일이 가능해진다. - 카네기',
+  '용기 있는 자로 살아라. 운이 따라주지 않는다면 용기 있는 가슴으로 불행에 맞서라. - 키케로',
+  '최고에 도달하려면 최저에서 시작하라. - P. 시루스',
+  '내 비장의 무기는 아직 손안에 있다. 그것은 희망이다. - 나폴레옹',
+  '문제는 목적지에 얼마나 빨리 가느냐가 아니라 그 목적지가 어디냐는 것이다. - 메이벨 뉴컴버',
+  '인간의 삶 전체는 단지 한 순간에 불과하다. 인생을 즐기자. - 플루타르코스',
+  '겨울이 오면 봄이 멀지 않으리. - 셸리',
+  '일하여 얻으라. 그러면 운명의 바퀴를 붙들어 잡은 것이다. - 랄프 왈도 에머슨',
+  '당신의 행복은 무엇이 당신의 영혼을 노래하게 하는가에 따라 결정된다. - 낸시 설리번',
+  '자신이 해야 할 일을 결정하는 사람은 세상에서 단 한 사람, 오직 나 자신뿐이다. - 오손 웰스',
+  '인생을 다시 산다면 다음번에는 더 많은 실수를 저지르리라. - 나딘 스테어',
+  '인생에서 원하는 것을 얻기 위한 첫 번째 단계는 내가 무엇을 원하는지 결정하는 것이다. - 벤 스타인',
+  '가난은 가난하다고 느끼는 곳에 존재한다. - 랄프 왈도 에머슨',
+  '삶이 그대를 속일지라도 슬퍼하거나 노하지 말아라. 슬픈 날에 참고 견디면 즐거운 날은 오고야 말리니. - 푸쉬킨',
+  '문제점을 찾지 말고 해결책을 찾으라. - 헨리 포드',
+  '우선 무엇이 되고자 하는가를 자신에게 말하라. 그리고 해야 할 일을 하라. - 에픽테토스',
+  '되찾을 수 없는 게 세월이니 시시한 일에 시간을 낭비하지 말고 순간순간을 후회 없이 잘 살아야 한다. - 루소',
+  '인생에 뜻을 세우는 데 있어 늦은 때라곤 없다. - 볼드윈',
+  '도중에 포기하지 말라. 망설이지 말라. 최후의 성공을 거둘 때까지 밀고 나가자. - 헨리 포드',
+  '네 자신의 불행을 생각하지 않게 되는 가장 좋은 방법은 일에 몰두하는 것이다. - 베토벤',
+  '우리는 두려움의 홍수에 버티기 위해서 끊임없이 용기의 둑을 쌓아야 한다. - 마틴 루터 킹',
+  '이미 끝나버린 일을 후회하기보다는 하고 싶었던 일들을 하지 못한 것을 후회하라. - 탈무드',
+  '실패는 잊어라. 그러나 그것이 준 교훈은 절대 잊으면 안 된다. - 하버트 개서',
+  '내가 헛되이 보낸 오늘은 어제 죽어간 이들이 그토록 바라던 하루이다. - 소포클레스',
+  '성공으로 가는 엘리베이터는 고장입니다. 당신은 계단을 이용해야만 합니다. 한 계단 한 계단씩. - 조 지라드',
+  '길을 잃는다는 것은 곧 길을 알게 된다는 것이다. - 동아프리카 속담',
+  '삶을 사는 데는 단 두 가지 방법이 있다. 하나는 기적이 전혀 없다고 여기는 것이고, 다른 하나는 모든 것이 기적이라고 여기는 방식이다. - 알베르트 아인슈타인'
 ];
 
 let dailyWordManualOffset = 0;
+let dailyQuoteManualOffset = 0;
+
+function renderTopDailyQuoteBar() {
+  const now = new Date();
+  const daySeed = now.getFullYear() * 372 + (now.getMonth() + 1) * 31 + now.getDate() + dailyQuoteManualOffset;
+  const quote = DAILY_STUDY_QUOTES[((daySeed % DAILY_STUDY_QUOTES.length) + DAILY_STUDY_QUOTES.length) % DAILY_STUDY_QUOTES.length];
+  const desktopEl = document.getElementById('top-daily-quote-text');
+  const mobileEl = document.getElementById('mobile-daily-quote-text');
+  if (desktopEl) desktopEl.textContent = quote;
+  if (mobileEl) mobileEl.textContent = quote;
+}
 
 function renderDailyWordQuoteWidget() {
   const wordsBox = document.getElementById('widget-daily-words-box');
-  const quoteBox = document.getElementById('widget-daily-quote-box');
-  if (!wordsBox || !quoteBox) return;
+  if (!wordsBox) return;
 
   const now = new Date();
   const daySeed = now.getFullYear() * 372 + (now.getMonth() + 1) * 31 + now.getDate() + dailyWordManualOffset;
   const w1 = CSAT_DAILY_WORDS[(daySeed * 2) % CSAT_DAILY_WORDS.length];
   const w2 = CSAT_DAILY_WORDS[(daySeed * 2 + 1) % CSAT_DAILY_WORDS.length];
-  const quote = DAILY_STUDY_QUOTES[daySeed % DAILY_STUDY_QUOTES.length];
 
   wordsBox.innerHTML = [w1, w2].map(item => `
     <div class="rounded-xl p-2.5 bg-sky-50/60 dark:bg-sky-950/25 border border-sky-100 dark:border-sky-900/50">
@@ -5426,8 +5260,6 @@ function renderDailyWordQuoteWidget() {
       <div class="text-[11px] font-bold text-slate-700 dark:text-slate-200 mt-1 truncate">${item.m}</div>
     </div>
   `).join('');
-
-  quoteBox.textContent = `💡 "${quote}"`;
 }
 
 // [위젯 17] 나만의 바로가기
@@ -5491,52 +5323,303 @@ function initAutonomousWidgets() {
   document.getElementById('btn-settings-tab-widgets')?.addEventListener('click', () => switchSettingsModalTab('widgets'));
   document.getElementById('btn-jump-widget-customizer')?.addEventListener('click', () => switchSettingsModalTab('widgets'));
 
-  // 추천 프리셋 & 초기화 버튼
+  // 추천 프리셋 & 전체 비우기 & 초기화 버튼
   document.querySelectorAll('.widget-preset-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const preset = btn.dataset.widgetPreset;
-      currentWidgetSlots = cloneLayoutPreset(preset);
+      currentWidgetBlocks = cloneLayoutPreset(preset);
       saveWidgetLayoutToStorage();
       applyDashboardWidgetLayout();
       renderWidgetEditorUI();
       const label = preset === 'classroom' ? '학급 운영' : preset === 'study' ? '학습 집중' : '기본 표준';
-      showToast(`'${label}' 전광판 배치가 적용되었습니다!`);
+      showToast(`'${label}' 블록 배치가 적용되었습니다!`);
     });
   });
 
-  document.getElementById('btn-reset-widget-layout')?.addEventListener('click', () => {
-    currentWidgetSlots = cloneLayoutPreset('default');
-    selectedEditorSlotId = 'L1';
+  document.getElementById('btn-clear-all-widget-blocks')?.addEventListener('click', () => {
+    currentWidgetBlocks = [];
     saveWidgetLayoutToStorage();
     applyDashboardWidgetLayout();
     renderWidgetEditorUI();
-    showToast('기본 학급 전광판 배치로 초기화되었습니다.');
+    showToast('보드를 비웠습니다. 보관함에서 원하는 위젯 블록을 끌어 놓으세요!');
   });
 
-  // 미니 보드 칸 선택 & 원클릭 [↔ 교체]
-  document.getElementById('widget-mini-board')?.addEventListener('click', (e) => {
-    const swapBtn = e.target.closest('[data-quick-swap]');
-    if (swapBtn && swapBtn.dataset.quickSwap) {
+  document.getElementById('btn-reset-widget-layout')?.addEventListener('click', () => {
+    currentWidgetBlocks = cloneLayoutPreset('default');
+    saveWidgetLayoutToStorage();
+    applyDashboardWidgetLayout();
+    renderWidgetEditorUI();
+    showToast('기본 학급 전광판 블록 배치로 초기화되었습니다.');
+  });
+
+  // 고정 크기 위젯 실시간 미리보기 모달
+  let activePreviewWidgetId = null;
+
+  const openWidgetPreviewModal = (widgetId) => {
+    const meta = WIDGET_META_MAP[widgetId];
+    const srcNode = document.querySelector(`.dashboard-widget-card[data-widget-id="${widgetId}"]`);
+    const stage = document.getElementById('widget-preview-stage');
+    if (!meta || !srcNode || !stage) return;
+
+    if (widgetId === 'tasks_todo') renderTasksTodoWidget();
+    else if (widgetId === 'class_notice') renderClassNoticeWidget();
+    else if (widgetId === 'class_duty') renderClassDutyWidget();
+    else if (widgetId === 'daily_word_quote') renderDailyWordQuoteWidget();
+    else if (widgetId === 'custom_links') renderCustomLinksWidget();
+    else if (widgetId === 'hourly_weather') renderAirQualityWidget();
+    else if (widgetId === 'class_gallery' && typeof renderClassGalleryWidget === 'function') renderClassGalleryWidget();
+
+    activePreviewWidgetId = widgetId;
+
+    const titleEl = document.getElementById('widget-preview-title');
+    const catEl = document.getElementById('widget-preview-cat');
+    const descEl = document.getElementById('widget-preview-desc');
+    const applyBtn = document.getElementById('btn-apply-widget-preview');
+    const isAlreadyPlaced = (currentWidgetBlocks || []).some(b => b.id === widgetId);
+
+    if (titleEl) titleEl.textContent = meta.name;
+    if (catEl) catEl.textContent = `${meta.catLabel} · 고정 크기 ${meta.w}×${meta.h}`;
+    if (descEl) descEl.textContent = meta.desc;
+    if (applyBtn) applyBtn.textContent = isAlreadyPlaced ? '이미 전광판에 배치됨' : `빈 칸에 ${meta.w}×${meta.h} 블록 배치하기`;
+
+    // 실제 위젯 DOM 복제 & 고정 블록 높이에 맞춘 비율로 표시
+    const clone = srcNode.cloneNode(true);
+    clone.removeAttribute('id');
+    clone.removeAttribute('data-widget-id');
+    clone.classList.remove('dashboard-widget-card', 'hidden', ...SLOT_SIZE_CLASSES);
+    clone.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+    const previewHeightByRows = { 1: '104px', 2: '215px', 3: '315px', 5: '440px' };
+    clone.style.gridColumn = '';
+    clone.style.gridRow = '';
+    clone.style.height = previewHeightByRows[meta.h] || '220px';
+    clone.style.maxHeight = previewHeightByRows[meta.h] || '220px';
+    clone.style.width = '100%';
+    clone.style.overflow = 'hidden';
+    stage.innerHTML = '';
+    stage.appendChild(clone);
+
+    openModal('modal-widget-preview');
+    if (window.lucide) lucide.createIcons();
+  };
+
+  const closeWidgetPreviewModal = () => {
+    closeModal('modal-widget-preview');
+    const stage = document.getElementById('widget-preview-stage');
+    if (stage) stage.innerHTML = '';
+    activePreviewWidgetId = null;
+  };
+
+  document.getElementById('btn-close-widget-preview')?.addEventListener('click', closeWidgetPreviewModal);
+  document.getElementById('btn-cancel-widget-preview')?.addEventListener('click', closeWidgetPreviewModal);
+  document.getElementById('btn-apply-widget-preview')?.addEventListener('click', () => {
+    const targetId = activePreviewWidgetId;
+    closeWidgetPreviewModal();
+    if (targetId) {
+      autoPlaceWidgetBlock(targetId);
+    }
+  });
+
+  // ========================================================
+  // 블록 블라스트형 포인터 드래그 앤 드롭 (마우스 · 터치 · 전자칠판 공용)
+  // ========================================================
+  let bbDrag = null;
+
+  const clearBoardDropHighlights = () => {
+    document.querySelectorAll('#widget-block-board .bb-grid-cell').forEach(cell => {
+      cell.classList.remove('is-drop-valid', 'is-drop-invalid');
+    });
+  };
+
+  const cleanupBlockDrag = () => {
+    if (bbDrag && bbDrag.ghostEl) bbDrag.ghostEl.remove();
+    if (bbDrag && bbDrag.sourceEl) bbDrag.sourceEl.classList.remove('is-dragging-source');
+    clearBoardDropHighlights();
+    bbDrag = null;
+  };
+
+  const getBoardDropTarget = (clientX, clientY, meta) => {
+    const boardEl = document.getElementById('widget-block-board');
+    if (!boardEl) return null;
+    const rect = boardEl.getBoundingClientRect();
+    if (clientX < rect.left - 18 || clientX > rect.right + 18 || clientY < rect.top - 18 || clientY > rect.bottom + 18) {
+      return null;
+    }
+    const cellW = rect.width / BOARD_GRID_COLS;
+    const cellH = rect.height / BOARD_GRID_ROWS;
+    // 블록 중심 기준 스냅 계산
+    const relX = clientX - rect.left - (cellW * meta.w) / 2;
+    const relY = clientY - rect.top - (cellH * meta.h) / 2;
+    const col = Math.max(0, Math.min(BOARD_GRID_COLS - meta.w, Math.round(relX / cellW)));
+    const row = Math.max(0, Math.min(BOARD_GRID_ROWS - meta.h, Math.round(relY / cellH)));
+    return { col, row, cellW, cellH };
+  };
+
+  const startBlockDragCandidate = (e, widgetId, fromBoard, sourceEl) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    const meta = WIDGET_META_MAP[widgetId];
+    if (!meta) return;
+    bbDrag = {
+      widgetId,
+      meta,
+      fromBoard,
+      sourceEl,
+      startX: e.clientX,
+      startY: e.clientY,
+      isDragging: false,
+      ghostEl: null,
+      lastTarget: null
+    };
+  };
+
+  document.getElementById('widget-block-tray')?.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('[data-preview-widget]')) return;
+    const trayItem = e.target.closest('[data-tray-widget]');
+    if (!trayItem) return;
+    startBlockDragCandidate(e, trayItem.dataset.trayWidget, false, trayItem);
+  });
+
+  document.getElementById('widget-block-tray')?.addEventListener('click', (e) => {
+    const previewBtn = e.target.closest('[data-preview-widget]');
+    if (previewBtn && previewBtn.dataset.previewWidget) {
       e.stopPropagation();
-      swapTwoEditorSlots(selectedEditorSlotId, swapBtn.dataset.quickSwap);
+      openWidgetPreviewModal(previewBtn.dataset.previewWidget);
+    }
+  });
+
+  document.getElementById('widget-block-board')?.addEventListener('pointerdown', (e) => {
+    const removeBtn = e.target.closest('[data-remove-block]');
+    if (removeBtn) return;
+    const placedEl = e.target.closest('[data-placed-widget]');
+    if (!placedEl) return;
+    startBlockDragCandidate(e, placedEl.dataset.placedWidget, true, placedEl);
+  });
+
+  document.getElementById('widget-block-board')?.addEventListener('click', (e) => {
+    const removeBtn = e.target.closest('[data-remove-block]');
+    if (removeBtn && removeBtn.dataset.removeBlock) {
+      e.stopPropagation();
+      removeWidgetBlock(removeBtn.dataset.removeBlock);
+    }
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (!bbDrag) return;
+    const dist = Math.hypot(e.clientX - bbDrag.startX, e.clientY - bbDrag.startY);
+    if (!bbDrag.isDragging && dist > 6) {
+      bbDrag.isDragging = true;
+      if (bbDrag.sourceEl) bbDrag.sourceEl.classList.add('is-dragging-source');
+      const boardEl = document.getElementById('widget-block-board');
+      const rect = boardEl ? boardEl.getBoundingClientRect() : { width: 420, height: 270 };
+      const cellW = Math.max(96, rect.width / BOARD_GRID_COLS);
+      const cellH = Math.max(38, rect.height / BOARD_GRID_ROWS);
+      const ghost = document.createElement('div');
+      ghost.className = `bb-drag-ghost bb-tone-${bbDrag.meta.tone}`;
+      ghost.style.width = `${cellW * bbDrag.meta.w - 6}px`;
+      ghost.style.height = `${cellH * bbDrag.meta.h - 6}px`;
+      ghost.innerHTML = `
+        <div class="text-xs font-extrabold truncate">${escapeWidgetHtml(bbDrag.meta.name)}</div>
+        <div class="text-[10px] font-black text-white/90">${bbDrag.meta.w}×${bbDrag.meta.h}</div>
+      `;
+      document.body.appendChild(ghost);
+      bbDrag.ghostEl = ghost;
+    }
+
+    if (!bbDrag.isDragging || !bbDrag.ghostEl) return;
+    const gw = bbDrag.ghostEl.offsetWidth;
+    const gh = bbDrag.ghostEl.offsetHeight;
+    bbDrag.ghostEl.style.left = `${e.clientX - gw / 2}px`;
+    bbDrag.ghostEl.style.top = `${e.clientY - gh / 2}px`;
+
+    clearBoardDropHighlights();
+    const target = getBoardDropTarget(e.clientX, e.clientY, bbDrag.meta);
+    bbDrag.lastTarget = target;
+    if (target) {
+      const valid = canPlaceBlock(bbDrag.widgetId, target.col, target.row, currentWidgetBlocks, bbDrag.widgetId);
+      for (let r = target.row; r < target.row + bbDrag.meta.h; r++) {
+        for (let c = target.col; c < target.col + bbDrag.meta.w; c++) {
+          const cell = document.querySelector(`#widget-block-board .bb-grid-cell[data-cell-col="${c}"][data-cell-row="${r}"]`);
+          if (cell) cell.classList.add(valid ? 'is-drop-valid' : 'is-drop-invalid');
+        }
+      }
+    }
+  });
+
+  window.addEventListener('pointerup', () => {
+    if (!bbDrag) return;
+    const { widgetId, fromBoard, isDragging, lastTarget } = bbDrag;
+    cleanupBlockDrag();
+
+    if (!isDragging) {
+      // 드래그 없이 클릭한 경우: 보관함 위젯은 빈 칸에 자동 끼워넣기
+      if (!fromBoard) {
+        autoPlaceWidgetBlock(widgetId);
+      }
       return;
     }
-    const slotCard = e.target.closest('[data-mini-slot]');
-    if (slotCard && slotCard.dataset.miniSlot) {
-      selectedEditorSlotId = slotCard.dataset.miniSlot;
-      renderWidgetEditorUI();
+
+    if (lastTarget) {
+      placeWidgetBlock(widgetId, lastTarget.col, lastTarget.row);
+    } else if (fromBoard) {
+      // 보드 위의 블록을 바깥으로 끌어내면 제거
+      removeWidgetBlock(widgetId);
     }
   });
 
-  // 선택한 칸 비우기
-  document.getElementById('btn-empty-selected-slot')?.addEventListener('click', clearSelectedEditorSlot);
+  window.addEventListener('pointercancel', cleanupBlockDrag);
 
-  // 하단 단순 위젯 선택 그리드 (1-클릭 교체 / 자리 스왑)
-  document.getElementById('widget-simple-picker-grid')?.addEventListener('click', (e) => {
-    const pickBtn = e.target.closest('[data-pick-widget]');
-    if (!pickBtn || !pickBtn.dataset.pickWidget) return;
-    assignWidgetToSelectedSlot(pickBtn.dataset.pickWidget);
-  });
+  // 상단 고정 명언 클릭 시 다음 명언 순환
+  const cycleTopQuote = () => {
+    dailyQuoteManualOffset++;
+    renderTopDailyQuoteBar();
+  };
+  document.getElementById('btn-top-daily-quote')?.addEventListener('click', cycleTopQuote);
+  document.getElementById('btn-mobile-daily-quote')?.addEventListener('click', cycleTopQuote);
+  renderTopDailyQuoteBar();
+
+  // 오늘 · 내일 급식 통합 토글
+  const btnMealToday = document.getElementById('btn-home-meal-today');
+  const btnMealNext = document.getElementById('btn-home-meal-next');
+  const switchHomeMealDay = async (mode) => {
+    const isNext = mode === 'next';
+    const titleEl = document.getElementById('home-meal-widget-title');
+    if (titleEl) titleEl.textContent = isNext ? '내일의 급식' : '오늘의 급식';
+    if (btnMealToday && btnMealNext) {
+      const activeCls = 'px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-white dark:bg-slate-800 text-brand-600 dark:text-brand-300 shadow-2xs transition cursor-pointer';
+      const idleCls = 'px-2 py-0.5 rounded-md text-[11px] font-bold text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white transition cursor-pointer';
+      btnMealToday.className = isNext ? idleCls : activeCls;
+      btnMealNext.className = isNext ? activeCls : idleCls;
+    }
+    const target = new Date();
+    if (isNext) {
+      target.setDate(target.getDate() + getDefaultNextSchoolDayOffset());
+    }
+    const data = await fetchMeal(formatDateYYYYMMDD(target));
+    updateHomeMealPreview(data, target);
+  };
+  btnMealToday?.addEventListener('click', () => switchHomeMealDay('today'));
+  btnMealNext?.addEventListener('click', () => switchHomeMealDay('next'));
+
+  // 수업 도구 (타이머 <-> 랜덤 추첨기) 통합 탭 전환
+  const btnToolTimer = document.getElementById('btn-tool-tab-timer');
+  const btnToolPicker = document.getElementById('btn-tool-tab-picker');
+  const panelToolTimer = document.getElementById('tool-panel-timer');
+  const panelToolPicker = document.getElementById('tool-panel-picker');
+  const switchClassToolTab = (tab) => {
+    const isPicker = tab === 'picker';
+    if (panelToolTimer) panelToolTimer.classList.toggle('hidden', isPicker);
+    if (panelToolPicker) {
+      panelToolPicker.classList.toggle('hidden', !isPicker);
+      panelToolPicker.classList.toggle('flex', isPicker);
+    }
+    if (btnToolTimer && btnToolPicker) {
+      const activeCls = 'px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-white dark:bg-slate-800 text-brand-600 dark:text-brand-300 shadow-2xs transition cursor-pointer';
+      const idleCls = 'px-2 py-0.5 rounded-md text-[11px] font-bold text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white transition cursor-pointer';
+      btnToolTimer.className = isPicker ? idleCls : activeCls;
+      btnToolPicker.className = isPicker ? activeCls : idleCls;
+    }
+  };
+  btnToolTimer?.addEventListener('click', () => switchClassToolTab('timer'));
+  btnToolPicker?.addEventListener('click', () => switchClassToolTab('picker'));
 
   // [위젯 8] 수행평가 항목 클릭 -> 시간표 슬롯 상세 모달 바로 열기
   document.getElementById('widget-tasks-list')?.addEventListener('click', (e) => {
@@ -5992,7 +6075,27 @@ async function galleryDbDeletePhoto(id) {
   });
 }
 
-async function addPhotoRecordToClass(classKey, dataUrl, name = 'photo.jpg', source = 'local') {
+function formatGalleryPhotoTimestamp(ts) {
+  const num = Number(ts);
+  if (!Number.isFinite(num) || num <= 0) return '';
+  const d = new Date(num);
+  if (Number.isNaN(d.getTime())) return '';
+  const m = d.getMonth() + 1;
+  const day = d.getDate();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${m}.${day} ${hh}:${mm}`;
+}
+
+function formatGalleryPhotoMetaText(photo) {
+  if (!photo) return '';
+  const uploader = String(photo.uploader || '').trim();
+  const timeStr = formatGalleryPhotoTimestamp(photo.createdAt);
+  if (uploader && timeStr) return `${uploader} · ${timeStr}`;
+  return uploader || timeStr;
+}
+
+async function addPhotoRecordToClass(classKey, dataUrl, name = 'photo.jpg', source = 'local', uploader = '') {
   const existing = await galleryDbGetByClass(classKey);
   if (existing.length >= GALLERY_MAX_PHOTOS) {
     throw new Error(`학급당 최대 ${GALLERY_MAX_PHOTOS}장까지 저장할 수 있습니다.`);
@@ -6003,6 +6106,7 @@ async function addPhotoRecordToClass(classKey, dataUrl, name = 'photo.jpg', sour
     dataUrl,
     name: String(name || 'photo.jpg').slice(0, 80),
     source,
+    uploader: String(uploader || '').trim().slice(0, 20),
     createdAt: Date.now()
   };
   await galleryDbPutPhoto(record);
@@ -6250,13 +6354,17 @@ function updateGalleryTrackPosition(animate = true) {
   const track = document.getElementById('gallery-track');
   const stage = document.getElementById('gallery-stage');
   const badge = document.getElementById('gallery-count-badge');
+  const metaBadge = document.getElementById('gallery-photo-meta-badge');
   const dotsWrap = document.getElementById('gallery-dots');
   const prevBtn = document.getElementById('btn-gallery-prev');
   const nextBtn = document.getElementById('btn-gallery-next');
   if (!track || !stage) return;
 
   const total = galleryPhotos.length;
-  if (total === 0) return;
+  if (total === 0) {
+    if (metaBadge) metaBadge.classList.add('hidden');
+    return;
+  }
 
   if (galleryCurrentIndex < 0) galleryCurrentIndex = 0;
   if (galleryCurrentIndex >= total) galleryCurrentIndex = total - 1;
@@ -6267,6 +6375,11 @@ function updateGalleryTrackPosition(animate = true) {
   if (badge) {
     badge.textContent = `${galleryCurrentIndex + 1} / ${total}`;
     badge.classList.remove('hidden');
+  }
+  if (metaBadge) {
+    const metaText = formatGalleryPhotoMetaText(galleryPhotos[galleryCurrentIndex]);
+    metaBadge.textContent = metaText;
+    metaBadge.classList.toggle('hidden', !metaText);
   }
   if (prevBtn) prevBtn.classList.toggle('hidden', total <= 1);
   if (nextBtn) nextBtn.classList.toggle('hidden', total <= 1);
@@ -6287,6 +6400,7 @@ function updateGalleryTrackPosition(animate = true) {
 function syncGalleryLightboxUI() {
   const img = document.getElementById('gallery-lightbox-img');
   const counter = document.getElementById('gallery-lightbox-counter');
+  const metaEl = document.getElementById('gallery-lightbox-meta');
   const prev = document.getElementById('btn-lightbox-prev');
   const next = document.getElementById('btn-lightbox-next');
   const total = galleryPhotos.length;
@@ -6298,6 +6412,11 @@ function syncGalleryLightboxUI() {
   img.src = photo.dataUrl;
   img.alt = photo.name || '학급 사진';
   if (counter) counter.textContent = `${galleryCurrentIndex + 1} / ${total}`;
+  if (metaEl) {
+    const metaText = formatGalleryPhotoMetaText(photo);
+    metaEl.textContent = metaText;
+    metaEl.classList.toggle('hidden', !metaText);
+  }
   if (prev) prev.classList.toggle('hidden', total <= 1);
   if (next) next.classList.toggle('hidden', total <= 1);
 }
@@ -6333,6 +6452,8 @@ async function renderClassGalleryWidget() {
     emptyEl.classList.remove('hidden');
     stageEl.classList.add('hidden');
     if (badgeEl) badgeEl.classList.add('hidden');
+    const metaBadgeEl = document.getElementById('gallery-photo-meta-badge');
+    if (metaBadgeEl) metaBadgeEl.classList.add('hidden');
     trackEl.innerHTML = '';
     if (dotsEl) dotsEl.innerHTML = '';
     return;
@@ -6871,7 +6992,7 @@ function finalizeIncomingPhoto(session, pid, entry) {
     try {
       const ct = entry.chunks.join('');
       const dataUrl = await decryptGalleryToDataUrl({ mode: entry.mode, iv: entry.iv, ct }, session.keyB64);
-      await addPhotoRecordToClass(getGalleryClassKey(), dataUrl, entry.name, 'qr');
+      await addPhotoRecordToClass(getGalleryClassKey(), dataUrl, entry.name, 'qr', entry.uploader || '');
       session.receivedCount++;
       const cntEl = document.getElementById('gallery-qr-received-count');
       if (cntEl) cntEl.textContent = String(session.receivedCount);
@@ -6914,13 +7035,17 @@ async function handleGalleryIncomingPacket(session, rawMessage, sourceClient = n
         chunks: new Array(total),
         received: 0,
         name: msg.name || 'qr_photo.jpg',
+        uploader: String(msg.uploader || '').trim().slice(0, 20),
         mode: msg.mode || 'gcm-bin',
         iv: msg.iv || '',
         sourceClient
       };
       session.chunkBuffers.set(pid, entry);
-    } else if (sourceClient) {
-      entry.sourceClient = sourceClient;
+    } else {
+      if (sourceClient) entry.sourceClient = sourceClient;
+      if (!entry.uploader && msg.uploader) {
+        entry.uploader = String(msg.uploader).trim().slice(0, 20);
+      }
     }
     if (entry.chunks[seq] === undefined) {
       entry.chunks[seq] = String(msg.data || '');
@@ -7377,6 +7502,7 @@ async function initMobilePhotoUploaderMode(roomId) {
     return Promise.resolve(Boolean(bc));
   };
 
+  const uploaderInput = document.getElementById('input-mobile-up-uploader');
   const fileInput = document.getElementById('input-mobile-up-files');
   const pickBtn = document.getElementById('btn-mobile-up-pick');
   const previewGrid = document.getElementById('mobile-up-preview-grid');
@@ -7384,6 +7510,18 @@ async function initMobilePhotoUploaderMode(roomId) {
   const progWrap = document.getElementById('mobile-up-progress-wrap');
   const progBar = document.getElementById('mobile-up-progress-bar');
   const progText = document.getElementById('mobile-up-progress-text');
+
+  if (uploaderInput) {
+    try {
+      const savedName = localStorage.getItem('kumho_mobile_uploader_name') || '';
+      if (savedName) uploaderInput.value = savedName;
+    } catch (_) {}
+    uploaderInput.addEventListener('input', () => {
+      try {
+        localStorage.setItem('kumho_mobile_uploader_name', uploaderInput.value.trim().slice(0, 20));
+      } catch (_) {}
+    });
+  }
 
   let selectedFiles = [];
   let previewUrls = [];
@@ -7440,6 +7578,10 @@ async function initMobilePhotoUploaderMode(roomId) {
     let okCount = 0;
     const failedFiles = [];
     const totalFiles = selectedFiles.length;
+    const uploaderName = String(uploaderInput?.value || '').trim().slice(0, 20);
+    try {
+      localStorage.setItem('kumho_mobile_uploader_name', uploaderName);
+    } catch (_) {}
 
     for (let i = 0; i < totalFiles; i++) {
       const file = selectedFiles[i];
@@ -7496,6 +7638,7 @@ async function initMobilePhotoUploaderMode(roomId) {
               type: 'photo_chunk',
               photoId,
               name: file.name || `photo_${i + 1}.jpg`,
+              uploader: uploaderName,
               mode: enc.mode,
               iv: enc.iv,
               seq,
@@ -7585,6 +7728,138 @@ async function initMobilePhotoUploaderMode(roomId) {
   });
 }
 
+// 12-E. 계절 · 휴일 테마 매니저 (자동 감지 + 수동 선택 + 경량 CSS 효과)
+const SEASONAL_THEME_STORAGE_KEY = 'kumho_seasonal_theme_v1';
+
+const SEASONAL_THEME_META = {
+  default:   { label: '기본 블루', badge: '', mode: 'none', particles: [], count: 0 },
+  christmas: { label: '크리스마스', badge: '🎄 크리스마스', mode: 'snowball', particles: [], count: 38 },
+  spring:    { label: '봄 · 벚꽃', badge: '🌸 봄 시즌', mode: 'emoji', particles: ['🌸', '✿', '💮'], count: 14 },
+  summer:    { label: '여름 · 청량', badge: '🌊 여름 시즌', mode: 'emoji', particles: ['💧', '✨', '🫧'], count: 10 },
+  autumn:    { label: '가을 · 단풍', badge: '🍂 가을 시즌', mode: 'emoji', particles: ['🍂', '🍁', '🍃'], count: 12 },
+  winter:    { label: '겨울 · 설경', badge: '❄️ 겨울 시즌', mode: 'snowball', particles: [], count: 34 }
+};
+
+function detectAutoSeasonByDate(dateObj = new Date()) {
+  const m = dateObj.getMonth() + 1;
+  const d = dateObj.getDate();
+  if (m === 12 && d >= 1 && d <= 26) return 'christmas';
+  if (m >= 3 && m <= 5) return 'spring';
+  if (m >= 6 && m <= 8) return 'summer';
+  if (m >= 9 && m <= 11) return 'autumn';
+  return 'winter';
+}
+
+function getSavedSeasonChoice() {
+  try {
+    const saved = localStorage.getItem(SEASONAL_THEME_STORAGE_KEY);
+    if (saved && (saved === 'auto' || SEASONAL_THEME_META[saved])) return saved;
+  } catch (_) {}
+  return 'auto';
+}
+
+function renderSeasonalParticles(seasonKey) {
+  const layer = document.getElementById('seasonal-ambient-layer');
+  if (!layer) return;
+  const meta = SEASONAL_THEME_META[seasonKey] || SEASONAL_THEME_META.default;
+  layer.innerHTML = '';
+  if (!meta.count || meta.mode === 'none') return;
+
+  const frag = document.createDocumentFragment();
+  if (meta.mode === 'snowball') {
+    for (let i = 0; i < meta.count; i++) {
+      const span = document.createElement('span');
+      span.className = 'seasonal-particle is-snowball';
+      const leftPct = ((i * 73 + 11) % 98) + 1;
+      const sizePx = 5 + ((i * 5) % 9); // 5px ~ 13px fluffy 함박눈
+      const durSec = (8.5 + ((i * 3.7) % 9)).toFixed(1);
+      const delaySec = (-((i * 2.3) % 15)).toFixed(1);
+      const driftPx = ((i % 2 === 0 ? 1 : -1) * (20 + ((i * 11) % 34)));
+      const alpha = (0.55 + ((i * 7) % 40) / 100).toFixed(2);
+      span.style.setProperty('--s-left', `${leftPct}%`);
+      span.style.setProperty('--s-size', `${sizePx}px`);
+      span.style.setProperty('--s-dur', `${durSec}s`);
+      span.style.setProperty('--s-delay', `${delaySec}s`);
+      span.style.setProperty('--s-drift', `${driftPx}px`);
+      span.style.setProperty('--s-alpha', alpha);
+      frag.appendChild(span);
+    }
+  } else if (meta.particles.length) {
+    for (let i = 0; i < meta.count; i++) {
+      const span = document.createElement('span');
+      span.className = 'seasonal-particle';
+      span.textContent = meta.particles[i % meta.particles.length];
+      const leftPct = Math.round(((i * 97 + 13) % 96) + 2);
+      const durSec = (11 + ((i * 7) % 10)).toFixed(1);
+      const delaySec = (-((i * 3.1) % 14)).toFixed(1);
+      const sizePx = 11 + ((i * 5) % 9);
+      const driftPx = ((i % 2 === 0 ? 1 : -1) * (16 + ((i * 9) % 24)));
+      span.style.setProperty('--s-left', `${leftPct}%`);
+      span.style.setProperty('--s-dur', `${durSec}s`);
+      span.style.setProperty('--s-delay', `${delaySec}s`);
+      span.style.setProperty('--s-size', `${sizePx}px`);
+      span.style.setProperty('--s-drift', `${driftPx}px`);
+      frag.appendChild(span);
+    }
+  }
+  layer.appendChild(frag);
+}
+
+function applySeasonalTheme(choice = 'auto', persist = true) {
+  const validChoice = (choice === 'auto' || SEASONAL_THEME_META[choice]) ? choice : 'auto';
+  const resolved = validChoice === 'auto' ? detectAutoSeasonByDate() : validChoice;
+  const meta = SEASONAL_THEME_META[resolved] || SEASONAL_THEME_META.default;
+
+  if (resolved === 'default') {
+    document.documentElement.removeAttribute('data-season');
+  } else {
+    document.documentElement.setAttribute('data-season', resolved);
+  }
+
+  const badge = document.getElementById('seasonal-header-badge');
+  if (badge) {
+    if (meta.badge) {
+      badge.textContent = meta.badge;
+      badge.classList.remove('hidden');
+    } else {
+      badge.textContent = '';
+      badge.classList.add('hidden');
+    }
+  }
+
+  const statusLabel = document.getElementById('settings-season-current-label');
+  if (statusLabel) {
+    statusLabel.textContent = validChoice === 'auto'
+      ? `자동 (${meta.label})`
+      : meta.label;
+  }
+
+  document.querySelectorAll('.season-choice-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.seasonChoice === validChoice);
+  });
+
+  renderSeasonalParticles(resolved);
+
+  if (persist) {
+    try { localStorage.setItem(SEASONAL_THEME_STORAGE_KEY, validChoice); } catch (_) {}
+  }
+}
+
+function initSeasonalTheme() {
+  const saved = getSavedSeasonChoice();
+  applySeasonalTheme(saved, false);
+
+  document.getElementById('settings-season-grid')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.season-choice-btn');
+    if (!btn || !btn.dataset.seasonChoice) return;
+    const choice = btn.dataset.seasonChoice;
+    applySeasonalTheme(choice, true);
+    const resolved = choice === 'auto' ? detectAutoSeasonByDate() : choice;
+    const label = SEASONAL_THEME_META[resolved]?.label || '기본';
+    showToast(choice === 'auto' ? `자동 테마 적용됨 (${label})` : `'${label}' 테마가 적용되었습니다!`);
+  });
+}
+
 // 13. 앱 초기화 시작
 document.addEventListener('DOMContentLoaded', async () => {
   const urlParams = new URLSearchParams(window.location.search);
@@ -7601,6 +7876,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.addEventListener('orientationchange', detectAndApplySmartphoneMode);
 
   initSettingsModal();
+  initSeasonalTheme();
   initDDayModal();
   initEventListeners();
   initAutonomousWidgets();

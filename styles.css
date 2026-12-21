@@ -1627,188 +1627,188 @@ html.is-smartphone #modal-timetable-detail > div {
    대시보드 자율 배치 위젯 시스템 (7-슬롯 한 화면 꽉 채움 & 미니 보드 편집기)
    ======================================================== */
 @media (min-width: 1024px) {
-  #home-board.active-cols-1 {
-    grid-template-columns: minmax(0, 1fr) !important;
-  }
-  #home-board.active-cols-2 {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  }
-  #home-board.active-cols-3 {
+  /* 고정 크기 3×6 블록 격자 전자칠판 대시보드 */
+  #home-board.block-grid-board {
+    display: grid !important;
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    grid-template-rows: repeat(6, minmax(0, 1fr)) !important;
+    gap: 0.75rem !important;
   }
 
-  /* 전자칠판/데스크톱: 1화면 꽉 채움 유지 (바깥 열 스크롤 원천 차단) */
-  .home-widget-col {
-    height: 100%;
-    min-height: 0;
-    overflow: hidden;
-  }
-
-  /* 동적 슬롯 크기 자동 조절 (공간이 남으면 남은 위젯이 자동으로 확대되어 빈틈 제거) */
-  .home-widget-col > .dashboard-widget-card.slot-size-bar {
-    flex: 0 0 auto !important;
-    min-height: 84px !important;
-    max-height: 98px !important;
-  }
-  .home-widget-col > .dashboard-widget-card.slot-size-fill {
-    flex: 1 1 0 !important;
+  #home-board.block-grid-board > .dashboard-widget-card {
     min-height: 0 !important;
-    overflow: hidden;
-  }
-  .home-widget-col > .dashboard-widget-card.slot-size-major {
-    flex: 1.55 1 0 !important;
-    min-height: 0 !important;
-    overflow: hidden;
-  }
-  .home-widget-col > .dashboard-widget-card.slot-size-minor {
-    flex: 0.72 1 0 !important;
-    min-height: 0 !important;
-    overflow: hidden;
-  }
-  .home-widget-col > .dashboard-widget-card.slot-size-r-top {
-    flex: 1.05 1 0 !important;
-    min-height: 0 !important;
-    overflow: hidden;
-  }
-  .home-widget-col > .dashboard-widget-card.slot-size-r-mid {
-    flex: 0.92 1 0 !important;
-    min-height: 0 !important;
-    overflow: hidden;
-  }
-  .home-widget-col > .dashboard-widget-card.slot-size-r-bot {
-    flex: 1.25 1 0 !important;
-    min-height: 0 !important;
+    height: 100% !important;
+    width: 100% !important;
+    max-height: none !important;
     overflow: hidden;
   }
 
-  /* 컴팩트 위젯이 남은 공간을 채울 때 내부 요소가 위아래로 균형 있게 펴지도록 정렬 */
-  .home-widget-col > .dashboard-widget-card[data-widget-sizing="compact"].slot-size-fill,
-  .home-widget-col > .dashboard-widget-card[data-widget-sizing="compact"].slot-size-minor,
-  .home-widget-col > .dashboard-widget-card[data-widget-sizing="compact"].slot-size-r-top,
-  .home-widget-col > .dashboard-widget-card[data-widget-sizing="compact"].slot-size-r-mid,
-  .home-widget-col > .dashboard-widget-card[data-widget-sizing="compact"].slot-size-r-bot {
-    justify-content: space-between;
+  /* 1×1 상단 바 위젯 (교시 상황판·시계) 세로 중앙 정렬 유지 */
+  #home-board.block-grid-board > .dashboard-widget-card[data-block-h="1"] {
+    padding-top: 0.65rem !important;
+    padding-bottom: 0.65rem !important;
   }
 
-  /* 오늘의 급식 내부 리스트만 부드럽게 스크롤 (시간표는 현재 교시 ring-2 테두리가 잘리지 않도록 기본 overflow 유지) */
+  /* 오늘의 급식 내부 리스트만 부드럽게 스크롤 */
   #widget-today-meal #home-meal-preview-grid {
     overflow-y: auto;
   }
-
-  /* 작은 칸(우측 3단 등)에 배치된 '오늘의 급식' 간소화 2열 병렬 모드 */
-  #widget-today-meal.widget-compact-slot {
-    padding: 0.75rem 0.9rem !important;
-  }
-  #widget-today-meal.widget-compact-slot > div:first-child {
-    margin-bottom: 0.45rem !important;
-    padding-bottom: 0.4rem !important;
-  }
-  #widget-today-meal.widget-compact-slot #home-meal-preview-grid {
-    display: grid !important;
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 0.5rem !important;
-    overflow: hidden !important;
-  }
-  #widget-today-meal.widget-compact-slot #home-meal-preview-grid > div {
-    padding: 0.5rem 0.6rem !important;
-    border-left-width: 3px !important;
-    min-height: 0 !important;
-  }
-  #widget-today-meal.widget-compact-slot #home-meal-preview-grid > div > div:first-child {
-    margin-bottom: 0.3rem !important;
-  }
-  #widget-today-meal.widget-compact-slot #home-meal-preview-grid > div > div:first-child > span:first-child {
-    font-size: 0.68rem !important;
-    padding: 0.15rem 0.45rem !important;
-    border-radius: 0.45rem !important;
-  }
-  #widget-today-meal.widget-compact-slot #home-lunch-kcal,
-  #widget-today-meal.widget-compact-slot #home-dinner-kcal {
-    font-size: 0.65rem !important;
-  }
-  #widget-today-meal.widget-compact-slot .home-dish-list {
-    grid-template-columns: minmax(0, 1fr) !important;
-    grid-auto-rows: minmax(0, auto) !important;
-    row-gap: 0.1rem !important;
-    font-size: 0.74rem !important;
-    line-height: 1.25 !important;
-    align-content: start !important;
-    overflow-y: auto !important;
-  }
-
-  /* 작은 칸(우측 3단 등)에 배치된 '오늘 우리반 시간표' 간소화 컴팩트 모드 */
-  #widget-today-timetable.widget-compact-slot {
-    padding: 0.75rem 0.9rem !important;
-  }
-  #widget-today-timetable.widget-compact-slot > div:first-child {
-    margin-bottom: 0.4rem !important;
-    padding-bottom: 0.35rem !important;
-  }
-  #widget-today-timetable.widget-compact-slot #home-timetable-list {
-    gap: 0.22rem !important;
-    overflow-y: auto !important;
-    padding: 2px !important;
-  }
-  #widget-today-timetable.widget-compact-slot .home-period-card {
-    min-height: 24px !important;
-    padding: 0.12rem 0.5rem !important;
-    border-radius: 0.55rem !important;
-    gap: 0.4rem !important;
-  }
-  #widget-today-timetable.widget-compact-slot .home-period-card .hp-num {
-    width: 1.3rem !important;
-    height: 1.3rem !important;
-    font-size: 0.72rem !important;
-    border-radius: 0.4rem !important;
-  }
-  #widget-today-timetable.widget-compact-slot .home-period-card .hp-subject {
-    font-size: 0.78rem !important;
-  }
-  #widget-today-timetable.widget-compact-slot .home-period-card .hp-teacher {
-    font-size: 0.7rem !important;
-  }
-  #widget-today-timetable.widget-compact-slot .now-period-pill {
-    padding: 0.1rem 0.35rem !important;
-    font-size: 0.62rem !important;
-  }
 }
 
-html.is-smartphone .home-widget-col {
+html.is-smartphone #home-board.block-grid-board {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0.75rem !important;
   height: auto !important;
   min-height: 0 !important;
-  overflow: visible !important;
 }
-html.is-smartphone .home-widget-col.hidden {
-  display: none !important;
-}
-html.is-smartphone .dashboard-widget-card {
+html.is-smartphone #home-board.block-grid-board > .dashboard-widget-card {
+  grid-column: auto !important;
+  grid-row: auto !important;
+  height: auto !important;
   flex: none !important;
   max-height: none !important;
 }
+@media (max-width: 1023px) {
+  #home-board.block-grid-board > .dashboard-widget-card {
+    grid-column: auto !important;
+    grid-row: auto !important;
+    height: auto !important;
+  }
+}
 
-/* 간소화 전광판 미니 미리보기 슬롯 스타일 */
-.mini-slot-card {
-  transition: all 0.16s ease;
+/* ========================================================
+   블록 블라스트형 위젯 배치 에디터 스타일 (3×6 격자)
+   ======================================================== */
+#modal-settings-card.is-widgets-wide {
+  max-width: 1080px !important;
+}
+.bb-editor-split {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.9rem;
+  align-items: start;
+}
+@media (min-width: 900px) {
+  .bb-editor-split {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 1rem;
+  }
+  #widget-block-board {
+    height: 365px !important;
+    aspect-ratio: auto !important;
+  }
+  #widget-block-tray {
+    max-height: 392px !important;
+  }
+}
+
+.bb-grid-cell {
+  background: rgba(30, 41, 59, 0.72);
+  border: 1.5px solid rgba(71, 85, 105, 0.5);
+  border-radius: 0.55rem;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.35);
+  transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.12s ease;
+}
+.bb-grid-cell.is-drop-valid {
+  background: rgba(16, 185, 129, 0.34) !important;
+  border-color: #34d399 !important;
+  box-shadow: 0 0 12px rgba(52, 211, 153, 0.45), inset 0 0 8px rgba(52, 211, 153, 0.3);
+}
+.bb-grid-cell.is-drop-invalid {
+  background: rgba(244, 63, 94, 0.34) !important;
+  border-color: #fb7185 !important;
+  box-shadow: 0 0 10px rgba(251, 113, 133, 0.45);
+}
+
+.bb-placed-block {
+  position: relative;
+  z-index: 5;
+  border-radius: 0.7rem;
+  padding: 0.45rem 0.55rem;
+  color: #ffffff;
+  cursor: grab;
+  touch-action: none;
   user-select: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.22),
+    0 4px 12px rgba(0, 0, 0, 0.28);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
 }
-.mini-slot-card.is-selected {
-  border-color: #1365C8 !important;
-  background-color: rgba(19, 101, 200, 0.08) !important;
-  box-shadow: 0 0 0 2px rgba(19, 101, 200, 0.28);
+.bb-placed-block:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.25),
+    0 6px 16px rgba(0, 0, 0, 0.38);
 }
-.dark .mini-slot-card.is-selected {
-  border-color: #3B82F6 !important;
-  background-color: rgba(59, 130, 246, 0.18) !important;
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.35);
+.bb-placed-block.is-dragging-source {
+  opacity: 0.28;
+  transform: scale(0.97);
+}
+.bb-placed-block.bb-snap-pop {
+  animation: bbSnapPop 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes bbSnapPop {
+  0% { transform: scale(0.88); }
+  60% { transform: scale(1.03); }
+  100% { transform: scale(1); }
 }
 
-@keyframes slotSwapFlash {
-  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(19, 101, 200, 0.55); }
-  45% { transform: scale(1.02); box-shadow: 0 0 0 6px rgba(19, 101, 200, 0.25); }
-  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(19, 101, 200, 0); }
+.bb-tone-blue    { background: linear-gradient(145deg, #2563eb, #1d4ed8); border: 1.5px solid #60a5fa; }
+.bb-tone-indigo  { background: linear-gradient(145deg, #4f46e5, #3730a3); border: 1.5px solid #818cf8; }
+.bb-tone-emerald { background: linear-gradient(145deg, #059669, #047857); border: 1.5px solid #34d399; }
+.bb-tone-amber   { background: linear-gradient(145deg, #d97706, #b45309); border: 1.5px solid #fbbf24; }
+.bb-tone-rose    { background: linear-gradient(145deg, #e11d48, #be123c); border: 1.5px solid #fb7185; }
+.bb-tone-violet  { background: linear-gradient(145deg, #7c3aed, #6d28d9); border: 1.5px solid #a78bfa; }
+.bb-tone-sky     { background: linear-gradient(145deg, #0284c7, #0369a1); border: 1.5px solid #38bdf8; }
+
+.bb-tray-item {
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
-.mini-slot-card.swap-flash {
-  animation: slotSwapFlash 0.55s ease-out;
+.bb-tray-item:active {
+  cursor: grabbing;
+}
+.bb-tray-item:hover {
+  transform: translateY(-1px);
+}
+
+.bb-drag-ghost {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  border-radius: 0.75rem;
+  padding: 0.5rem 0.65rem;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transform: scale(1.03);
+  opacity: 0.94;
+}
+
+.bb-mini-shape {
+  display: inline-grid;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.08);
+}
+.dark .bb-mini-shape {
+  background: rgba(255, 255, 255, 0.08);
+}
+.bb-mini-shape-cell {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
 }
 
 /* ========================================================
@@ -2176,6 +2176,233 @@ html.is-smartphone #widget-class-gallery #gallery-empty-state {
   background-color: #1365C8;
   color: #ffffff;
   border-color: #1365C8;
+}
+
+/* ========================================================
+ * 계절 · 휴일 장식 시스템 (원본 컬러 유지 + 함박눈 + 눈 쌓임 + 줄 장식)
+ * ======================================================== */
+.seasonal-ambient-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 35;
+  overflow: hidden;
+}
+
+.seasonal-particle {
+  position: absolute;
+  top: -8%;
+  opacity: 0.45;
+  user-select: none;
+  will-change: transform, opacity;
+  animation: seasonalFall var(--s-dur, 12s) linear var(--s-delay, 0s) infinite;
+  font-size: var(--s-size, 14px);
+  left: var(--s-left, 50%);
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.16));
+}
+
+/* 포근하게 내리는 함박눈 (부드러운 흰색 입자) */
+.seasonal-particle.is-snowball {
+  width: var(--s-size, 8px);
+  height: var(--s-size, 8px);
+  border-radius: 9999px;
+  font-size: 0;
+  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.98) 0%, rgba(241, 245, 249, 0.9) 55%, rgba(203, 213, 225, 0.25) 100%);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.72), 0 0 3px rgba(148, 163, 184, 0.25);
+  filter: none;
+  animation: heavySnowFall var(--s-dur, 10s) linear var(--s-delay, 0s) infinite;
+}
+
+@keyframes heavySnowFall {
+  0% {
+    transform: translate3d(0, -10vh, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: var(--s-alpha, 0.88);
+  }
+  35% {
+    transform: translate3d(var(--s-drift, 28px), 34vh, 0);
+  }
+  68% {
+    transform: translate3d(calc(var(--s-drift, 28px) * -0.75), 72vh, 0);
+  }
+  92% {
+    opacity: var(--s-alpha, 0.82);
+  }
+  100% {
+    transform: translate3d(calc(var(--s-drift, 28px) * 0.4), 108vh, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes seasonalFall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.55;
+  }
+  50% {
+    transform: translate3d(var(--s-drift, 24px), 52vh, 0) rotate(140deg);
+    opacity: 0.48;
+  }
+  90% {
+    opacity: 0.42;
+  }
+  100% {
+    transform: translate3d(calc(var(--s-drift, 24px) * -0.6), 108vh, 0) rotate(280deg);
+    opacity: 0;
+  }
+}
+
+/* 각 위젯 상단에 자연스럽게 쌓인 눈 효과 (레이아웃 변경·클리핑 없음) */
+html[data-season="christmas"] .dashboard-widget-card,
+html[data-season="winter"] .dashboard-widget-card {
+  position: relative;
+}
+
+html[data-season="christmas"] .dashboard-widget-card::before,
+html[data-season="winter"] .dashboard-widget-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 11px;
+  pointer-events: none;
+  z-index: 6;
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+  background-repeat: repeat-x;
+  background-size: 260px 11px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='11' viewBox='0 0 260 11'%3E%3Cpath d='M0,0 L260,0 L260,4 C248,4 242,9 228,8 C214,7 208,3 192,4 C178,5 170,10 154,9 C139,8 131,3 116,4 C100,5 92,10 76,9 C60,8 50,3 34,4 C20,5 12,8 0,6 Z' fill='%23ffffff' fill-opacity='0.93'/%3E%3C/svg%3E");
+  filter: drop-shadow(0 1px 2px rgba(148, 163, 184, 0.38));
+}
+
+html.dark[data-season="christmas"] .dashboard-widget-card::before,
+html.dark[data-season="winter"] .dashboard-widget-card::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='11' viewBox='0 0 260 11'%3E%3Cpath d='M0,0 L260,0 L260,4 C248,4 242,9 228,8 C214,7 208,3 192,4 C178,5 170,10 154,9 C139,8 131,3 116,4 C100,5 92,10 76,9 C60,8 50,3 34,4 C20,5 12,8 0,6 Z' fill='%23f1f5f9' fill-opacity='0.88'/%3E%3C/svg%3E");
+  filter: drop-shadow(0 2px 3px rgba(15, 23, 42, 0.45));
+}
+
+/* 헤더 아래 크리스마스 장식 줄 (눈사람 · 캔디 · 트리 · 전구) */
+.christmas-garland {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 30px;
+  pointer-events: none;
+  z-index: 38;
+  overflow: visible;
+}
+
+html[data-season="christmas"] .christmas-garland {
+  display: block;
+}
+
+.christmas-garland-string {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  width: 100%;
+  height: 24px;
+  overflow: visible;
+}
+
+.garland-bulb {
+  animation: bulbTwinkle 2.2s ease-in-out infinite;
+}
+.garland-bulb.bulb-2 { animation-delay: -0.7s; }
+.garland-bulb.bulb-3 { animation-delay: -1.4s; }
+
+@keyframes bulbTwinkle {
+  0%, 100% { opacity: 0.95; filter: drop-shadow(0 0 4px currentColor); }
+  50% { opacity: 0.45; filter: none; }
+}
+
+.christmas-ornaments-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 28px;
+}
+
+.garland-ornament {
+  position: absolute;
+  top: 2px;
+  font-size: 16px;
+  line-height: 1;
+  transform-origin: top center;
+  animation: ornamentSway 3.8s ease-in-out infinite;
+  filter: drop-shadow(0 2px 3px rgba(15, 23, 42, 0.35));
+}
+
+@media (max-width: 640px) {
+  .garland-ornament {
+    font-size: 13px;
+  }
+}
+
+@keyframes ornamentSway {
+  0%, 100% { transform: translateX(-50%) rotate(-5deg); }
+  50% { transform: translateX(-50%) rotate(5deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seasonal-ambient-layer,
+  .garland-ornament,
+  .garland-bulb {
+    animation: none !important;
+  }
+  .seasonal-ambient-layer {
+    display: none;
+  }
+}
+
+.season-choice-btn.active {
+  border-color: #1365C8;
+  background-color: #EFF6FF;
+  color: #0E4EA1;
+  box-shadow: 0 0 0 2px rgba(19, 101, 200, 0.18);
+}
+html.dark .season-choice-btn.active {
+  border-color: #60A5FA;
+  background-color: rgba(30, 58, 138, 0.45);
+  color: #DBEAFE;
+  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.22);
+}
+
+/* 헤더 배지만 작고 깔끔하게 표시 (원본 Royal Blue 컬러 팔레트 유지) */
+html[data-season="christmas"] #seasonal-header-badge {
+  background: rgba(239, 246, 255, 0.95);
+  color: #0E4EA1;
+  border: 1px solid rgba(147, 197, 253, 0.85);
+}
+html.dark[data-season="christmas"] #seasonal-header-badge {
+  background: rgba(30, 58, 138, 0.55);
+  color: #e0f2fe;
+  border: 1px solid rgba(96, 165, 250, 0.45);
+}
+html[data-season="spring"] #seasonal-header-badge,
+html[data-season="summer"] #seasonal-header-badge,
+html[data-season="autumn"] #seasonal-header-badge,
+html[data-season="winter"] #seasonal-header-badge {
+  background: rgba(239, 246, 255, 0.95);
+  color: #0E4EA1;
+  border: 1px solid rgba(147, 197, 253, 0.85);
+}
+html.dark[data-season="spring"] #seasonal-header-badge,
+html.dark[data-season="summer"] #seasonal-header-badge,
+html.dark[data-season="autumn"] #seasonal-header-badge,
+html.dark[data-season="winter"] #seasonal-header-badge {
+  background: rgba(30, 58, 138, 0.55);
+  color: #e0f2fe;
+  border: 1px solid rgba(96, 165, 250, 0.45);
 }
 
 
